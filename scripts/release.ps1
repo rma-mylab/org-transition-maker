@@ -47,7 +47,8 @@ if ($Commit -notmatch '^[0-9a-fA-F]{40}$' -or $SchemaVersion -lt 1 -or $VerifyRu
     throw 'Specify approved commit, schema, CI and Pages run IDs, and PDF SHA-256.'
 }
 if ($Mode -eq 'VerifyPublished' -and !$ExpectedZipSha256) { throw 'Specify the approved draft ZIP SHA-256.' }
-$repo = 'rmatsuoka-jpn/org-transition-maker'
+ . (Join-Path $PSScriptRoot 'release-contract.ps1')
+$repo = (Get-ReleaseIdentity).repo
 $tag = "v$Version"
 $Commit = $Commit.ToLowerInvariant()
 $RepoDir = (Resolve-Path -LiteralPath $RepoDir).Path
@@ -57,13 +58,13 @@ function Run([string]$Exe,[string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)." }
 }
 function Api([string]$Path) {
-    Run 'gh' @('api',$Path) | Out-String | ConvertFrom-Json
+    Run 'gh' @('api','--hostname','github.com',$Path) | Out-String | ConvertFrom-Json
 }
 function Hash([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 function Releases {
-    $pages = Run 'gh' @('api','--paginate','--slurp',"repos/$repo/releases?per_page=100") | Out-String | ConvertFrom-Json -NoEnumerate
+    $pages = Run 'gh' @('api','--hostname','github.com','--paginate','--slurp',"repos/$repo/releases?per_page=100") | Out-String | ConvertFrom-Json -NoEnumerate
     foreach ($page in $pages) { foreach ($rel in $page) { if ($rel.tag_name -ceq $tag) { $rel } } }
 }
 function Tags {
@@ -132,6 +133,7 @@ function Assert-DownloadedAssets([string]$Directory,[hashtable]$Hashes) {
     }
 }
 Get-Command git,gh -ErrorAction Stop | Out-Null
+Assert-ReleaseRepository (Api "repos/$repo")
 Assert-Run $VerifyRunId '.github/workflows/verify.yml'
 Assert-Run $PagesRunId '.github/workflows/pages.yml'
 $existing = @(Releases)
@@ -208,7 +210,7 @@ $names = @($releaseExpected.Keys) + @($zipName)
 $remoteHashes = Assert-ReleaseAssets $release $releaseExpected $zipName $ExpectedZipSha256 $Commit -LegacyNotes:($SchemaVersion -lt 7 -and !$IncludeJsonConverter)
 $download = Join-Path $root 'download'
 [void](New-Item -ItemType Directory -Path $download)
-Run 'gh' @('release','download',$tag,'--repo',$repo,'--dir',$download) | Out-Host
+Run 'gh' @('release','download',$tag,'--repo',('github.com/'+$repo),'--dir',$download) | Out-Host
 Assert-DownloadedAssets $download $remoteHashes
 Assert-Zip (Join-Path $download $zipName) $expected
 $remoteHashes.GetEnumerator() | Sort-Object Name | Format-Table -AutoSize

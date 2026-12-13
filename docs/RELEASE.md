@@ -59,7 +59,7 @@ pwsh -NoProfile -File scripts/release.ps1 -Mode PrepareManual -FromVersion 1.0.1
 
 単一管理者と明示指示を転記する委任AIを信頼主体とする。GitHub上の同一認証から本人承認とAI転記の会話真正性を独立証明するものではない。権限者自身の意図的改変への耐性は対象外。専用branch/hash chain/多重保存は設けない。管理者の判断とAIの記録は区別する。
 
-配布管理Issueのコメント冒頭に `OTM-RELEASE-APPROVAL`、次行以降にJSONオブジェクト（コードフェンスなし）。共通項目は type、repo、issue、tag、commit（完全SHA）、planBlob（承認計画Git blob）、approvalText（管理者の明示指示原文）、approvalSource（administrator または ai-transcription）、recordedBy（rmatsuoka-jpn）、approvalTime（ISO時刻）、scope。実API comment ID/author ID/created_at/updated_atを確認する。準備承認と公開承認は別記録。
+配布管理Issueのコメント冒頭に `OTM-RELEASE-APPROVAL`、次行以降にJSONオブジェクト（コードフェンスなし）。共通項目は type、repo（rma-mylab/org-transition-maker）、issue、tag、commit（完全SHA）、planBlob（承認計画Git blob）、approvalText（管理者の明示指示原文）、approvalSource（administrator または ai-transcription）、recordedBy（rma-mylab）、approvalTime（ISO時刻）、scope。実API comment ID/author ID/created_at/updated_atを確認する。準備承認と公開承認は別記録。新規承認・取消は現行名を使用し、repository ID 1480648367 / owner ID 235097729を固定照合する。既知の#155/v2.1.0旧名承認は元記録を変更せず、固定対象の読取専用照合に限る。既公開v2.1.0の再照合は修正済みmainから元SHA・Release IDを指定する手動VerifyPublishedを別承認で実行する。旧タグ上のworkflow、過去run、公開済み資産は変更せず、次回正式版の自動照合実証（#143）と区別する。
 
 | 種類（type） | 必須追加項目 |
 |---|---|

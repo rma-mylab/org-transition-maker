@@ -8,9 +8,9 @@
 
 ### まずはこちら
 
-- **[ブラウザで試す（体験版）](https://rmatsuoka-jpn.github.io/org-transition-maker/)**
-- **[本体HTMLをダウンロード（必須・最新版）](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/latest/download/org-transition-maker.html)**
-- **[操作マニュアルPDFをダウンロード（必要な方）](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/latest/download/manual.pdf)** — [v2.0.1用PDF（旧配布名）](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/download/v2.0.1/manual-v200.pdf)
+- **[ブラウザで試す（体験版）](https://rma-mylab.github.io/org-transition-maker/)**
+- **[本体HTMLをダウンロード（必須・最新版）](https://github.com/rma-mylab/org-transition-maker/releases/latest/download/org-transition-maker.html)**
+- **[操作マニュアルPDFをダウンロード（必要な方）](https://github.com/rma-mylab/org-transition-maker/releases/latest/download/manual.pdf)** — [v2.0.1用PDF（旧配布名）](https://github.com/rma-mylab/org-transition-maker/releases/download/v2.0.1/manual-v200.pdf)
 
 体験版は開発中の版になる場合があります。架空データだけでお試しください。実務ではReleasesから配布版HTMLと対象版に対応するマニュアルを取得し、所属団体で許可された環境で利用してください。
 
@@ -64,7 +64,7 @@ v1.0.1の操作は[同版の操作マニュアル（PDF）](docs/manual/manual-v
 
 ## 開発情報
 
-- [開発状況・今後の改善予定（Issues）](https://github.com/rmatsuoka-jpn/org-transition-maker/issues)：閲覧はどなたでも可能です。Issue・PRの新規作成は共同開発者に限定しています。
+- [開発状況・今後の改善予定（Issues）](https://github.com/rma-mylab/org-transition-maker/issues)：閲覧はどなたでも可能です。Issue・PRの新規作成は共同開発者に限定しています。
 - [変更履歴](CHANGELOG.md) ／ [開発ルール](AGENTS.md) ／ [デザインガイド](docs/DESIGN_GUIDE.md) ／ [テスト方針](docs/TESTING.md) ／ [リリース手順](docs/RELEASE.md)
 
 ## ライセンス

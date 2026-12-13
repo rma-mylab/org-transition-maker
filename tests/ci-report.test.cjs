@@ -36,11 +36,23 @@ test('詳細欠落・破損・リンクと軽量余分ファイル・ハッシ�
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('報告・詳細・軽量失敗とID不一致、旧attemptを拒否',()=>{
-  const repo='rmatsuoka-jpn/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
-  const e={GITHUB_REPOSITORY:repo,GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'2',EXPECTED_HEAD:head,REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success',DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11'};
-  const r={schemaVersion:1,verification:'candidate',report:'generated',stages:out,evidence:proof,invalidOrMissing:[],metadata:{expected:head,actual:head,repo,run,attempt:'2',event:'pull_request',pr:'149',runnerOS:'Linux',runnerArch:'X64',node:'v24',npm:'11'}};
+  const repo='rma-mylab/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
+  const e={GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1480648367',GITHUB_REPOSITORY_OWNER_ID:'235097729',GITHUB_SERVER_URL:'https://github.com',GITHUB_EVENT_NAME:'pull_request',PR_NUMBER:'149',GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'2',EXPECTED_HEAD:head,REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success',DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11'};
+  const r={schemaVersion:1,verification:'candidate',report:'generated',stages:out,evidence:proof,invalidOrMissing:[],metadata:{expected:head,actual:head,repo,repositoryId:'1480648367',ownerId:'235097729',serverUrl:'https://github.com',runUrl:'https://github.com/'+repo+'/actions/runs/'+run,run,attempt:'2',event:'pull_request',pr:'149',runnerOS:'Linux',runnerArch:'X64',node:'v24',npm:'11'}};
   assert.equal(finalState(e,r).ready,true);for(const k of ['REPORT','DETAIL','PREPARE','DEVELOPMENT'])for(const v of ['failure','skipped','cancelled',''])assert.equal(finalState({...e,[k+'_OUT']:v},r).ready,false);
   assert.equal(finalState({...e,DETAIL_ID:''},r).ready,false);assert.equal(finalState({...e,DEVELOPMENT_URL:prefix+'10'},r).ready,false);assert.equal(finalState({...e,GITHUB_RUN_ATTEMPT:'3'},r).ready,false);assert.equal(finalState(e,null).ready,false);
+  for(const [k,v] of Object.entries({GITHUB_REPOSITORY:'rmatsuoka-jpn/org-transition-maker',GITHUB_REPOSITORY_ID:'1480648368',GITHUB_REPOSITORY_OWNER_ID:'0',GITHUB_SERVER_URL:'https://other.example',GITHUB_EVENT_NAME:'push',PR_NUMBER:'150',EXPECTED_HEAD:'b'.repeat(40)})){
+    assert.equal(finalState({...e,[k]:v},r).ready,false,k);
+    assert.equal(finalState({...e,[k]:undefined},r).ready,false,k+' missing');
+  }
+  for(const k of ['repositoryId','ownerId','serverUrl','runUrl','event','pr'])assert.equal(finalState(e,{...r,metadata:{...r.metadata,[k]:undefined}}).ready,false,k);
+  for(const url of [prefix+'10?x=1',prefix+'10#fragment',prefix.replace(repo,'other/repo')+'10',prefix.replace('github.com','other.example')+'10'])assert.equal(finalState({...e,DETAIL_URL:url},r).ready,false);
+  for(const event of ['push','workflow_dispatch']){
+    const nr={...r,metadata:{...r.metadata,event,pr:null}},ne={...e,GITHUB_EVENT_NAME:event,PR_NUMBER:''};
+    assert.equal(finalState(ne,nr).ready,true);
+    assert.equal(finalState({...ne,PR_NUMBER:undefined},nr).ready,true);
+    for(const pr of ['0',' ','149','01'])assert.equal(finalState({...ne,PR_NUMBER:pr},nr).ready,false);
+  }
 });
 
 test('P2-01 階層のない過大集計と診断内の偽結果行を拒否',()=>{
@@ -65,7 +77,11 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ci-cli-')), script=path.resolve(__dirname,'ci/verification-report.cjs');
   try{
     const git=(...args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']});
-    git('init','-q');git('-c','user.name=CI fixture','-c','user.email=fixture@example.invalid','commit','--allow-empty','-qm','fixture');
+    git('init','-q');
+    fs.mkdirSync(path.join(dir,'samples'));
+    fs.writeFileSync(path.join(dir,'org-transition-maker.html'),'<!doctype html><title>fixture</title>');
+    fs.writeFileSync(path.join(dir,'samples/sample-city-reorg.json'),'{"schemaVersion":7}');
+    git('add','.');git('-c','user.name=CI fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture');
     const sha=git('rev-parse','HEAD').trim(), artifacts=path.join(dir,'artifacts');fs.mkdirSync(artifacts);
     const put=(n,b)=>fs.writeFileSync(path.join(artifacts,n),b);
     put('unit-test.txt',tap);put('release-assets.txt',releaseLines.join('\n')+'\n');
@@ -73,8 +89,8 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
     const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
     for(const n of ['01-welcome.png','03-sample-edit.png','04-city-edit.png','05-city-preview.png'])put(n,png);
     put('sample-saved.json','{"schemaVersion":7}');put('sample.svg','<svg></svg>');put('134-result.json','{"count":1,"from":"a","to":"b","paths":["p"],"summary":[{}]}');put('134-print.pdf','%PDF-1.4\n%%EOF\n');
-    const repo='rmatsuoka-jpn/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
-    const env={...process.env,EXPECTED_HEAD:sha,GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:repo,GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'1',PR_NUMBER:'149',RUNNER_OS:'Linux',RUNNER_ARCH:'X64',GITHUB_OUTPUT:path.join(dir,'output'),GITHUB_STEP_SUMMARY:path.join(dir,'summary'),...Object.fromEntries(stages.map(k=>['OUT_'+k.toUpperCase(),'success'])),DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11',REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success'};
+    const repo='rma-mylab/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
+    const env={...process.env,EXPECTED_HEAD:sha,GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1480648367',GITHUB_REPOSITORY_OWNER_ID:'235097729',GITHUB_SERVER_URL:'https://github.com',GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'1',PR_NUMBER:'149',RUNNER_OS:'Linux',RUNNER_ARCH:'X64',GITHUB_OUTPUT:path.join(dir,'output'),GITHUB_STEP_SUMMARY:path.join(dir,'summary'),...Object.fromEntries(stages.map(k=>['OUT_'+k.toUpperCase(),'success'])),DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11',REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success'};
     delete env.NODE_TEST_CONTEXT;
     const cli=(cmd,e=env)=>spawnSync(process.execPath,[script,cmd],{cwd:dir,env:e,encoding:'utf8'});
     const summaryPath=path.join(artifacts,'verification-summary.json');
@@ -85,5 +101,35 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
     assert.equal(cli('report').status,0);r=JSON.parse(fs.readFileSync(summaryPath,'utf8'));assert.equal(r.verification,'candidate');
     assert.equal(cli('summary').status,0);assert.match(fs.readFileSync(env.GITHUB_STEP_SUMMARY,'utf8'),/証跡生成まで成功候補/);
     assert.equal(cli('summary',{...env,GITHUB_STEP_SUMMARY:dir}).status,1);assert(fs.existsSync(summaryPath));
+    const light=path.join(dir,'development-artifact');
+    for(const event of ['pull_request','push','workflow_dispatch']){
+      const e={...env,GITHUB_EVENT_NAME:event,PR_NUMBER:event==='pull_request'?'149':''};
+      fs.unlinkSync(summaryPath);
+      assert.equal(cli('report',e).status,0,event);
+      for(const bad of [{...e,PR_NUMBER:event==='pull_request'?'150':'1'},{...e,GITHUB_EVENT_NAME:'invalid'},{...e,GITHUB_REPOSITORY_ID:'0'},{...e,GITHUB_SERVER_URL:'https://invalid.example'}]){
+        assert.equal(cli('prepare',bad).status,1);assert(!fs.existsSync(light));
+        assert.equal(cli('summary',bad).status,1);
+      }
+      assert.equal(cli('prepare',e).status,0,event);verifyLight(light);
+      assert.equal(cli('summary',e).status,0,event);fs.rmSync(light,{recursive:true});
+      for(const bad of [{...e,PR_NUMBER:event==='pull_request'?'':'0'},{...e,GITHUB_REPOSITORY_OWNER_ID:''},{...e,GITHUB_EVENT_NAME:'invalid'}]){
+        fs.unlinkSync(summaryPath);assert.equal(cli('report',bad).status,1);
+        assert.equal(JSON.parse(fs.readFileSync(summaryPath,'utf8')).verification,'not-passed');
+        assert.equal(cli('prepare',bad).status,1);assert(!fs.existsSync(light));
+        assert.equal(cli('summary',bad).status,1);
+      }
+    }
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('verify workflow shares PR_NUMBER without changing step gates',()=>{
+  const y=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/verify.yml'),'utf8');
+  assert.match(y,/^      EXPECTED_HEAD: .+\n      PR_NUMBER: /m);
+  assert.equal((y.match(/PR_NUMBER:/g)||[]).length,1);
+  assert.match(y,/^permissions:\n  contents: read$/m);
+  assert.match(y,/^  pull_request:\n    branches: \[main\]$/m);
+  assert.match(y,/^  push:\n    branches: \[main\]$/m);
+  assert.match(y,/^  workflow_dispatch:$/m);
+  assert(y.includes("success() && steps.report.outputs.candidate == 'true' && steps.detail.outcome == 'success'"));
+  assert(y.includes("success() && steps.prepare.outcome == 'success'"));
 });

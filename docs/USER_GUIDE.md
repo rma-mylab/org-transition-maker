@@ -19,13 +19,13 @@ PowerPointで図形や矢印を手作業で並べる手間をなくし、引き�
 
 ### ブラウザで試す（体験版）
 
-**[GitHub Pagesで体験版を開く](https://rmatsuoka-jpn.github.io/org-transition-maker/)** — インストール・ダウンロード不要。mainの更新を自動公開する動作確認用です。正式リリースとは異なる開発中の版が表示されることがあります。
+**[GitHub Pagesで体験版を開く](https://rma-mylab.github.io/org-transition-maker/)** — インストール・ダウンロード不要。mainの更新を自動公開する動作確認用です。正式リリースとは異なる開発中の版が表示されることがあります。
 
 体験版では架空データだけを使い、実在の組織データ・非公開資料は入力しないでください。ページの取得にはインターネット接続が必要ですが、アプリは入力データを送信しません。自動保存はブラウザ内に残るため、共有端末ではオフにしてください。体験版とローカルHTMLのブラウザ内保存は別です。必要なデータはJSONで保存してください。
 
 ### 実務利用（HTMLダウンロード）
 
-1. [最新版の本体HTML（必須）](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/latest/download/org-transition-maker.html) を保存します。操作マニュアル（必要な方）は[最新版Release](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/latest)のAssetsから対応PDFを取得してください。v2.1.0ではv2.0.0のPDFを共用します。v2.1.0の正式配布は本体HTML・manual.pdfの2添付です（v2.0.1以前の配布物は変更しません）。Source code（zip/tar.gz）は利用者向けではありません。
+1. [最新版の本体HTML（必須）](https://github.com/rma-mylab/org-transition-maker/releases/latest/download/org-transition-maker.html) を保存します。操作マニュアル（必要な方）は[最新版Release](https://github.com/rma-mylab/org-transition-maker/releases/latest)のAssetsから対応PDFを取得してください。v2.1.0ではv2.0.0のPDFを共用します。v2.1.0の正式配布は本体HTML・manual.pdfの2添付です（v2.0.1以前の配布物は変更しません）。Source code（zip/tar.gz）は利用者向けではありません。
 2. ダブルクリックしてブラウザ（Microsoft Edge／Google Chrome 推奨）で開きます。
 3. 初回はタイトルに「（サンプル）」が付いた見本と案内が表示されます。［サンプルで試す（チュートリアル）］、［新規作成（サンプルあり）］、［新規作成（白紙）］から選びます。案内を閉じて見本のまま続けることもできます。保存データを復元した場合は案内を出しません。
 
@@ -213,7 +213,7 @@ PowerPointで図形や矢印を手作業で並べる手間をなくし、引き�
 
 ### このアプリについて
 
-バージョンとライセンスはアプリ内の操作ガイド末尾に表示されます。配布・更新は [Releases](https://github.com/rmatsuoka-jpn/org-transition-maker/releases) を参照してください。
+バージョンとライセンスはアプリ内の操作ガイド末尾に表示されます。配布・更新は [Releases](https://github.com/rma-mylab/org-transition-maker/releases) を参照してください。
 
 ## 主な機能
 
@@ -269,7 +269,7 @@ CHANGELOG.md                変更履歴
 
 ## 要望・不具合の報告
 
-[Issues](https://github.com/rmatsuoka-jpn/org-transition-maker/issues) から、テンプレートを選んで登録してください。書き方とラベルの運用は [docs/ISSUE_RULES.md](ISSUE_RULES.md) にまとめています。
+[Issues](https://github.com/rma-mylab/org-transition-maker/issues) から、テンプレートを選んで登録してください。書き方とラベルの運用は [docs/ISSUE_RULES.md](ISSUE_RULES.md) にまとめています。
 
 ## ライセンス
 

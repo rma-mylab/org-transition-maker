@@ -78,19 +78,30 @@ function assess(out,proof,metadataValid,missing){
   const u=proof.unit.value,r=proof.release.value,b=proof.browser.value;
   return Boolean(metadataValid&&stages.every(id=>out[id]==='success')&&Object.values(proof).every(p=>p.state==='valid')&&u&&u.tests>0&&u.pass===u.tests&&!u.topFailures&&!u.fail&&!u.cancelled&&!u.skipped&&!u.todo&&r&&r.groups===releaseLines.length&&b&&b.complete&&b.groups>0&&!b.failure&&!b.errors&&!b.network&&!b.csp&&!b.dialogs&&!missing.length);
 }
+// #164: fixed current repository identity; never infer it from URLs.
+const identity=Object.freeze({repo:'rma-mylab/org-transition-maker',repositoryId:'1480648367',ownerId:'235097729',serverUrl:'https://github.com'});
+const validIdentity=m=>Boolean(m&&Object.keys(identity).every(k=>m[k]===identity[k]));
+const envIdentity=e=>({repo:e.GITHUB_REPOSITORY,repositoryId:e.GITHUB_REPOSITORY_ID,ownerId:e.GITHUB_REPOSITORY_OWNER_ID,serverUrl:e.GITHUB_SERVER_URL});
+const events=['pull_request','push','workflow_dispatch'];
+function eventPR(e){
+  if(e.GITHUB_EVENT_NAME==='pull_request')return positive(e.PR_NUMBER)?e.PR_NUMBER:undefined;
+  if(['push','workflow_dispatch'].includes(e.GITHUB_EVENT_NAME)&&(e.PR_NUMBER===undefined||e.PR_NUMBER===''))return null;
+  return undefined;
+}
 function metadata(e){
   const actual=attempt(()=>git('rev-parse','HEAD').toString().trim()),event=['pull_request','push','workflow_dispatch'].includes(e.GITHUB_EVENT_NAME)?e.GITHUB_EVENT_NAME:null;
-  const repo=e.GITHUB_REPOSITORY==='rmatsuoka-jpn/org-transition-maker'?e.GITHUB_REPOSITORY:null;
+  const ids=envIdentity(e), repo=validIdentity(ids)?identity.repo:null;
   const run=positive(e.GITHUB_RUN_ID)?e.GITHUB_RUN_ID:null, runAttempt=positive(e.GITHUB_RUN_ATTEMPT)?e.GITHUB_RUN_ATTEMPT:null;
-  return {expected:sha(e.EXPECTED_HEAD)?e.EXPECTED_HEAD:null,actual:sha(actual)?actual:null,event,repo,run,attempt:runAttempt,pr:positive(e.PR_NUMBER)?e.PR_NUMBER:null,runUrl:repo&&run?'https://github.com/'+repo+'/actions/runs/'+run:null,runnerOS:version(e.RUNNER_OS),runnerArch:version(e.RUNNER_ARCH),node:version(process.version),npm:attempt(()=>version(execFileSync('npm',['--version'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim())),powershell:attempt(()=>version(execFileSync('pwsh',['--version'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()))};
+  return {expected:sha(e.EXPECTED_HEAD)?e.EXPECTED_HEAD:null,actual:sha(actual)?actual:null,event,repo,repositoryId:ids.repositoryId===identity.repositoryId?identity.repositoryId:null,ownerId:ids.ownerId===identity.ownerId?identity.ownerId:null,serverUrl:ids.serverUrl===identity.serverUrl?identity.serverUrl:null,run,attempt:runAttempt,pr:eventPR(e),runUrl:repo&&run?identity.serverUrl+'/'+repo+'/actions/runs/'+run:null,runnerOS:version(e.RUNNER_OS),runnerArch:version(e.RUNNER_ARCH),node:version(process.version),npm:attempt(()=>version(execFileSync('npm',['--version'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim())),powershell:attempt(()=>version(execFileSync('pwsh',['--version'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()))};
 }
-function validMeta(m){return Boolean(m&&sha(m.expected)&&m.actual===m.expected&&m.repo==='rmatsuoka-jpn/org-transition-maker'&&positive(m.run)&&positive(m.attempt)&&['pull_request','push','workflow_dispatch'].includes(m.event)&&(m.event==='pull_request'?positive(m.pr):m.pr===null)&&version(m.runnerOS)&&version(m.runnerArch)&&version(m.node)&&version(m.npm));}
+function validMeta(m){return Boolean(m&&sha(m.expected)&&m.actual===m.expected&&validIdentity(m)&&positive(m.run)&&positive(m.attempt)&&m.runUrl===identity.serverUrl+'/'+identity.repo+'/actions/runs/'+m.run&&events.includes(m.event)&&(m.event==='pull_request'?positive(m.pr):m.pr===null)&&version(m.runnerOS)&&version(m.runnerArch)&&version(m.node)&&version(m.npm));}
 function report(e,dir='artifacts'){
   fs.mkdirSync(dir,{recursive:true});
   const m=metadata(e),out=Object.fromEntries(stages.map(id=>[id,status(e['OUT_'+id.toUpperCase()])]));
   const proof={unit:inspect(dir,'unit-test.txt',b=>parseTap(b.toString('utf8'))),release:inspect(dir,'release-assets.txt',b=>parseRelease(b.toString('utf8'))),browser:inspect(dir,'browser-result.json',b=>parseBrowser(JSON.parse(b.toString('utf8')),m.actual))};
   const invalid=evidenceNames.filter(n=>n!=='verification-summary.json'&&!attempt(()=>{evidence(dir,n);return true;}));
   const candidate=assess(out,proof,validMeta(m),invalid);
+  if(!validMeta(m))console.error('CI metadata identity/context mismatch');
   const error=!validMeta(m)||['unit','release','browser'].some(id=>out[id]==='success'&&proof[id].state!=='valid')||(stages.every(id=>out[id]==='success')&&!candidate);
   const result={schemaVersion:1,metadata:m,stages:out,evidence:proof,invalidOrMissing:invalid,verification:candidate?'candidate':'not-passed',report:error?'evidence-error':'generated',outsideCI:['Windows実Office','実LGWAN','物理印刷']};
   fs.writeFileSync(path.join(dir,'verification-summary.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx'});
@@ -99,15 +110,15 @@ function report(e,dir='artifacts'){
   return result;
 }
 function artifact(e,prefix){
-  const id=e[prefix+'_ID'],url=e[prefix+'_URL'];if(!positive(id)||!positive(e.GITHUB_RUN_ID)||e.GITHUB_REPOSITORY!=='rmatsuoka-jpn/org-transition-maker')return null;
-  return url==='https://github.com/'+e.GITHUB_REPOSITORY+'/actions/runs/'+e.GITHUB_RUN_ID+'/artifacts/'+id?{id,url}:null;
+  const id=e[prefix+'_ID'],url=e[prefix+'_URL'];if(!positive(id)||!positive(e.GITHUB_RUN_ID)||!validIdentity(envIdentity(e)))return null;
+  return url===identity.serverUrl+'/'+identity.repo+'/actions/runs/'+e.GITHUB_RUN_ID+'/artifacts/'+id?{id,url}:null;
 }
 const payload=['org-transition-maker.html','sample-city-reorg.json','verification-summary.json','README.txt'], hashName='SHA256SUMS.txt';
 function verifyLight(dir){
   assert.deepEqual(fs.readdirSync(dir).sort(),[...payload,hashName].sort());
   assert.equal(read(path.join(dir,hashName)).toString('utf8'),payload.map(n=>digest(read(path.join(dir,n)))+'  '+n+'\n').join(''));
 }
-function candidateFor(e,r){const m=r?.metadata;return Boolean(r?.schemaVersion===1&&r.verification==='candidate'&&r.report==='generated'&&validMeta(m)&&m.actual===e.EXPECTED_HEAD&&m.run===e.GITHUB_RUN_ID&&m.attempt===e.GITHUB_RUN_ATTEMPT&&assess(r.stages,r.evidence,true,r.invalidOrMissing));}
+function candidateFor(e,r){const m=r?.metadata;return Boolean(r?.schemaVersion===1&&r.verification==='candidate'&&r.report==='generated'&&validMeta(m)&&validIdentity(envIdentity(e))&&m.event===e.GITHUB_EVENT_NAME&&m.pr===eventPR(e)&&m.actual===e.EXPECTED_HEAD&&m.run===e.GITHUB_RUN_ID&&m.attempt===e.GITHUB_RUN_ATTEMPT&&assess(r.stages,r.evidence,true,r.invalidOrMissing));}
 function prepare(e,dir='development-artifact'){
   assert(artifact(e,'DETAIL'));const r=json('artifacts/verification-summary.json');assert(candidateFor(e,r));fs.mkdirSync(dir);
   for(const [src,name] of [['org-transition-maker.html',payload[0]],['samples/sample-city-reorg.json',payload[1]]]){
