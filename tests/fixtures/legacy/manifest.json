@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "v1.0.0",
+    "path": "v1.0.0.html",
+    "size": 367658,
+    "sha256": "ff01bed85425d4693b50ef2fd081c46809f3b2712316fafdd50fa6cf8f50fc94",
+    "schemaVersion": 6
+  },
+  {
+    "tag": "v1.0.1",
+    "path": "v1.0.1.html",
+    "size": 390129,
+    "sha256": "b6b210ace2b6d3301ece25120c9ca7f28e47b012720f208a47c7890bb0df0ae1",
+    "schemaVersion": 6
+  }
+]

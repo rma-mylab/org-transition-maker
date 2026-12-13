@@ -59,7 +59,7 @@ BROWSER_BIN="$(command -v google-chrome || command -v chromium)" node tests/brow
 
 ## CI証跡・軽量開発版（#145）
 
-#164以降の新規 `verification-summary.json` はschemaVersion=1を維持し、metadataのrepositoryId（1480648367）、ownerId（235097729）、serverUrl（https://github.com）、現行repo・イベント・PR番号・HEAD/run/attemptの一致が必須。旧summaryは歴史的資料として保存し、新規candidate判定には使用しない。
+#162以降の新規 `verification-summary.json` はschemaVersion=2（旧正式版fixture整合と両版実変換の必須証跡を追加）とし、metadataのrepositoryId（1480648367）、ownerId（235097729）、serverUrl（https://github.com）、現行repo・イベント・PR番号・HEAD/run/attemptの一致が必須。旧summaryは歴史的資料として保存し、新規candidate判定には使用しない。
 - Actionsの最終run completed/success、実HEAD、run ID・attempt、Job Summaryの両artifact IDを照合する。途中Summary・残存ZIP・報告生成成功だけでは合格ではない。欠落・未実施・キャンセルは非合格/未確認。
 - 詳細 verification-HEAD-runID-attempt は従来の全証跡と集計JSONを保持。軽量 development-pr-番号-HEAD-runID-attempt（PR以外はevent名）はHTML・架空JSON・集計・SHA256SUMS.txt・案内のみ。PRの最終記録から軽量artifactを取得しZIP展開後、ハッシュを照合してHTMLを開く。正式配布とは別。ログイン・権限・14日保持期限は残る。
 - 再実行は別attempt・別ID。古い証跡を上書きせず、期限切れ時は再実行を別証跡として扱う。詳細・元ログ・独立監査は省略しない。件数は関数テストと成功グループを区別する。既存のPASS集計契約を保ち、追加の診断はDETAIL等で区別する（#157の実績）。

@@ -2,10 +2,13 @@
 const {test}=require('node:test'), assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync,spawnSync}=require('node:child_process'),{createHash}=require('node:crypto');
 const {parseTap,parseRelease,parseBrowser,assess,evidence,verifyLight,finalState,releaseLines,stages}=require('./ci/verification-report.cjs');
+const legacy=require('./ci/legacy-fixtures.cjs');
 const head='a'.repeat(40),tap='TAP version 13\nok 1 - example\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n';
-const browser={head,browser:'123.0.0',checks:['外部通信・CSP違反・例外なし'],errors:[],network:[],csp:[],dialogs:[]};
+const ctx={head,run:'123',attempt:'2'};
+const fakeConversion=(c,hashes)=>({...c,converter94C:legacy.expected.map(v=>{const outputs=hashes?hashes(v.tag):Object.fromEntries(Object.keys(legacy.outputSpec(v.tag)).map(n=>[n,'a'.repeat(64)]));return {tag:v.tag,complete:true,operation95:v.tag==='v1.0.1',fixtureSha256:v.sha256,outputs,oldHash:outputs['94-c-'+v.tag+'-old.json'],outputHash:outputs['94-c-'+v.tag+'-new.json']};})});
+const browser={...fakeConversion(ctx),browser:'123.0.0',checks:['外部通信・CSP違反・例外なし'],errors:[],network:[],csp:[],dialogs:[]};
 const out=Object.fromEntries(stages.map(k=>[k,'success']));
-const proof={unit:{state:'valid',value:parseTap(tap)},release:{state:'valid',value:{groups:releaseLines.length}},browser:{state:'valid',value:parseBrowser(browser,head)}};
+const proof={unit:{state:'valid',value:parseTap(tap)},release:{state:'valid',value:{groups:releaseLines.length}},legacy:{state:'valid',value:legacy.fixtureProof(ctx)},browser:{state:'valid',value:parseBrowser(browser,head,ctx)}};
 test('実Node TAPの階層planとtestsを区別',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ci-tap-'));
   try{const file=path.join(dir,'nested.test.cjs');fs.writeFileSync(file,"const {test}=require('node:test'); test('parent',async t=>{await t.test('child',()=>{});});\n");const env={...process.env};delete env.NODE_TEST_CONTEXT;const p=parseTap(execFileSync(process.execPath,['--test','--test-reporter=tap',file],{encoding:'utf8',env}));assert.equal(p.topLevel,1);assert.equal(p.tests,2);}finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -19,13 +22,13 @@ test('複数ファイルの実出力番号混在を受理し集計重複は拒�
   assert.throws(()=>parseTap(mixed.replace('# tests 5','# tests 4').replace('# pass 5','# pass 4')));
 });
 test('PowerShell実PASS契約',()=>{assert.equal(parseRelease(releaseLines.join('\n')).groups,releaseLines.length);assert.throws(()=>parseRelease(releaseLines.slice(0,2).join('\n')));assert.throws(()=>parseRelease([...releaseLines,releaseLines[0]].join('\n')));});
-test('ブラウザ欠測・不正・finally異常を区別',()=>{assert.equal(parseBrowser(browser,head).complete,true);assert.throws(()=>parseBrowser({...browser,head:'b'.repeat(40)},head));assert.throws(()=>parseBrowser({...browser,dialogs:null},head));assert.equal(parseBrowser({...browser,csp:['取得失敗']},head).csp,1);assert.equal(parseBrowser({...browser,checks:[]},head).complete,false);});
+test('ブラウザ欠測・不正・finally異常を区別',()=>{assert.equal(parseBrowser(browser,head,ctx).complete,true);assert.throws(()=>parseBrowser({...browser,head:'b'.repeat(40)},head,ctx));assert.throws(()=>parseBrowser({...browser,dialogs:null},head,ctx));assert.equal(parseBrowser({...browser,csp:['取得失敗']},head,ctx).csp,1);assert.equal(parseBrowser({...browser,checks:[]},head,ctx).complete,false);});
 test('全outcome・証跡・件数・HEADが必要',()=>{
-  assert.equal(assess(out,proof,true,[]),true);
-  for(const k of stages)for(const v of ['skipped','failure','cancelled','unknown'])assert.equal(assess({...out,[k]:v},proof,true,[]),false);
-  assert.equal(assess(out,proof,false,[]),false);assert.equal(assess(out,proof,true,['sample.png']),false);assert.equal(assess(out,{...proof,unit:{state:'missing',value:null}},true,[]),false);
-  for(const k of ['skipped','todo','cancelled','fail'])assert.equal(assess(out,{...proof,unit:{state:'valid',value:{...proof.unit.value,[k]:1}}},true,[]),false);
-  for(const k of ['errors','network','csp','dialogs','failure'])assert.equal(assess(out,{...proof,browser:{state:'valid',value:{...proof.browser.value,[k]:1}}},true,[]),false);
+  assert.equal(assess(out,proof,true,[],ctx),true);
+  for(const k of stages)for(const v of ['skipped','failure','cancelled','unknown'])assert.equal(assess({...out,[k]:v},proof,true,[],ctx),false);
+  assert.equal(assess(out,proof,false,[],ctx),false);assert.equal(assess(out,proof,true,['sample.png'],ctx),false);assert.equal(assess(out,{...proof,unit:{state:'missing',value:null}},true,[],ctx),false);
+  for(const k of ['skipped','todo','cancelled','fail'])assert.equal(assess(out,{...proof,unit:{state:'valid',value:{...proof.unit.value,[k]:1}}},true,[],ctx),false);
+  for(const k of ['errors','network','csp','dialogs','failure'])assert.equal(assess(out,{...proof,browser:{state:'valid',value:{...proof.browser.value,[k]:1}}},true,[],ctx),false);
 });
 test('詳細欠落・破損・リンクと軽量余分ファイル・ハッシュ不一致',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ci-evidence-'));
@@ -38,7 +41,7 @@ test('詳細欠落・破損・リンクと軽量余分ファイル・ハッシ�
 test('報告・詳細・軽量失敗とID不一致、旧attemptを拒否',()=>{
   const repo='rma-mylab/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
   const e={GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1480648367',GITHUB_REPOSITORY_OWNER_ID:'235097729',GITHUB_SERVER_URL:'https://github.com',GITHUB_EVENT_NAME:'pull_request',PR_NUMBER:'149',GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'2',EXPECTED_HEAD:head,REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success',DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11'};
-  const r={schemaVersion:1,verification:'candidate',report:'generated',stages:out,evidence:proof,invalidOrMissing:[],metadata:{expected:head,actual:head,repo,repositoryId:'1480648367',ownerId:'235097729',serverUrl:'https://github.com',runUrl:'https://github.com/'+repo+'/actions/runs/'+run,run,attempt:'2',event:'pull_request',pr:'149',runnerOS:'Linux',runnerArch:'X64',node:'v24',npm:'11'}};
+  const r={schemaVersion:2,verification:'candidate',report:'generated',stages:out,evidence:proof,invalidOrMissing:[],metadata:{expected:head,actual:head,repo,repositoryId:'1480648367',ownerId:'235097729',serverUrl:'https://github.com',runUrl:'https://github.com/'+repo+'/actions/runs/'+run,run,attempt:'2',event:'pull_request',pr:'149',runnerOS:'Linux',runnerArch:'X64',node:'v24',npm:'11'}};
   assert.equal(finalState(e,r).ready,true);for(const k of ['REPORT','DETAIL','PREPARE','DEVELOPMENT'])for(const v of ['failure','skipped','cancelled',''])assert.equal(finalState({...e,[k+'_OUT']:v},r).ready,false);
   assert.equal(finalState({...e,DETAIL_ID:''},r).ready,false);assert.equal(finalState({...e,DEVELOPMENT_URL:prefix+'10'},r).ready,false);assert.equal(finalState({...e,GITHUB_RUN_ATTEMPT:'3'},r).ready,false);assert.equal(finalState(e,null).ready,false);
   for(const [k,v] of Object.entries({GITHUB_REPOSITORY:'rmatsuoka-jpn/org-transition-maker',GITHUB_REPOSITORY_ID:'1480648368',GITHUB_REPOSITORY_OWNER_ID:'0',GITHUB_SERVER_URL:'https://other.example',GITHUB_EVENT_NAME:'push',PR_NUMBER:'150',EXPECTED_HEAD:'b'.repeat(40)})){
@@ -85,10 +88,13 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
     const sha=git('rev-parse','HEAD').trim(), artifacts=path.join(dir,'artifacts');fs.mkdirSync(artifacts);
     const put=(n,b)=>fs.writeFileSync(path.join(artifacts,n),b);
     put('unit-test.txt',tap);put('release-assets.txt',releaseLines.join('\n')+'\n');
-    put('browser-result.json',JSON.stringify({...browser,head:sha}));
     const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
     for(const n of ['01-welcome.png','03-sample-edit.png','04-city-edit.png','05-city-preview.png'])put(n,png);
     put('sample-saved.json','{"schemaVersion":7}');put('sample.svg','<svg></svg>');put('134-result.json','{"count":1,"from":"a","to":"b","paths":["p"],"summary":[{}]}');put('134-print.pdf','%PDF-1.4\n%%EOF\n');
+    const c={head:sha,run:'123',attempt:'1'};
+    for(const v of legacy.expected)for(const [name,type] of Object.entries(legacy.outputSpec(v.tag)))put(name,typeof type==='number'?JSON.stringify({schemaVersion:type}):type==='png'?png:'a,b\n1,2\n');
+    const goodBrowser={...browser,...fakeConversion(c,tag=>legacy.outputHashes(artifacts,tag,evidence))};
+    put('browser-result.json',JSON.stringify(goodBrowser));put('legacy-fixture-result.json',JSON.stringify(legacy.fixtureProof(c)));
     const repo='rma-mylab/org-transition-maker',run='123',prefix='https://github.com/'+repo+'/actions/runs/'+run+'/artifacts/';
     const env={...process.env,EXPECTED_HEAD:sha,GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1480648367',GITHUB_REPOSITORY_OWNER_ID:'235097729',GITHUB_SERVER_URL:'https://github.com',GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:'1',PR_NUMBER:'149',RUNNER_OS:'Linux',RUNNER_ARCH:'X64',GITHUB_OUTPUT:path.join(dir,'output'),GITHUB_STEP_SUMMARY:path.join(dir,'summary'),...Object.fromEntries(stages.map(k=>['OUT_'+k.toUpperCase(),'success'])),DETAIL_ID:'10',DETAIL_URL:prefix+'10',DEVELOPMENT_ID:'11',DEVELOPMENT_URL:prefix+'11',REPORT_OUT:'success',DETAIL_OUT:'success',PREPARE_OUT:'success',DEVELOPMENT_OUT:'success'};
     delete env.NODE_TEST_CONTEXT;
@@ -102,6 +108,13 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
     assert.equal(cli('summary').status,0);assert.match(fs.readFileSync(env.GITHUB_STEP_SUMMARY,'utf8'),/証跡生成まで成功候補/);
     assert.equal(cli('summary',{...env,GITHUB_STEP_SUMMARY:dir}).status,1);assert(fs.existsSync(summaryPath));
     const light=path.join(dir,'development-artifact');
+    const badBrowsers=[{...goodBrowser,converter94C:[]},{...goodBrowser,converter94C:[goodBrowser.converter94C[0],goodBrowser.converter94C[0]]},{...goodBrowser,converter94C:goodBrowser.converter94C.map(v=>({...v,fixtureSha256:'0'.repeat(64)}))},{...goodBrowser,converter94C:goodBrowser.converter94C.map(v=>({...v,operation95:false}))},{...goodBrowser,attempt:'2'}];
+    for(const bad of badBrowsers){fs.unlinkSync(summaryPath);put('browser-result.json',JSON.stringify(bad));assert.equal(cli('report').status,1);assert.equal(cli('prepare').status,1);assert.equal(cli('summary').status,1);assert(!fs.existsSync(light));}
+    put('browser-result.json',JSON.stringify(goodBrowser));
+    for(const bad of [{...legacy.fixtureProof(c),versions:[]},{...legacy.fixtureProof(c),attempt:'2'},{}]){fs.unlinkSync(summaryPath);put('legacy-fixture-result.json',JSON.stringify(bad));assert.equal(cli('report').status,1);assert.equal(cli('prepare').status,1);assert.equal(cli('summary').status,1);}
+    put('legacy-fixture-result.json',JSON.stringify(legacy.fixtureProof(c)));fs.unlinkSync(summaryPath);assert.equal(cli('report').status,0);
+    const goodSummary=fs.readFileSync(summaryPath);put('verification-summary.json',JSON.stringify({...JSON.parse(goodSummary),schemaVersion:1}));assert.equal(cli('prepare').status,1);assert.equal(cli('summary').status,1);put('verification-summary.json',goodSummary);
+    const name='94-c-v1.0.0-old.json',good=fs.readFileSync(path.join(artifacts,name));put(name,'{"schemaVersion":6,"changed":true}');assert.equal(cli('prepare').status,1);assert(!fs.existsSync(light));put(name,good);
     for(const event of ['pull_request','push','workflow_dispatch']){
       const e={...env,GITHUB_EVENT_NAME:event,PR_NUMBER:event==='pull_request'?'149':''};
       fs.unlinkSync(summaryPath);
