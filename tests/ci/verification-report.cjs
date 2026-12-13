@@ -2,7 +2,8 @@
 // #145 検証結果・証跡・アップロード結果を区別する。
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'), {createHash}=require('node:crypto');
-const stages=['checkout','head','unit','tags','release','dependencies','audit','fonts','browser'];
+const legacy=require('./legacy-fixtures.cjs');
+const stages=['checkout','head','unit','legacy','release','dependencies','audit','fonts','browser'];
 const status=v=>['success','failure','skipped','cancelled'].includes(v)?v:'unknown';
 const sha=v=>typeof v==='string'&&/^[0-9a-f]{40}$/.test(v);
 const positive=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
@@ -54,28 +55,31 @@ function parseTap(s){
 }
 const releaseLines=['PASS 3 assets / missing, notes, commit, digest and ZIP mismatch rejected','PASS 4 assets / missing, notes, commit, digest and ZIP mismatch rejected','PASS legacy note formats; real Git blob, two-entry ZIP, downloaded hashes, 3/4 file sets and mismatch rejection','PASS two-file plan schema and invalid input rejection','PASS strict two assets and approved candidate identity','PASS latest matching run and failed or missing run rejection','PASS real Git two-file candidate and manual byte reuse','PASS approval provenance and missing edited ambiguous revoked rejection','PASS CLI new draft only, legacy and unsafe input rejection, read-only draft verification','PASS CLI published event and manual verification, approved artifact, immutable and excluded release checks','PASS release workflow trigger, permissions, legacy retirement and terminal contract'];
 function parseRelease(s){const a=lines(s);assert.deepEqual(a.filter(l=>l.startsWith('PASS')),releaseLines);assert.equal(a.at(-1),releaseLines.at(-1));return {groups:releaseLines.length};}
-function parseBrowser(b,head){
+function parseBrowser(b,head,c){
+  const converter94C=legacy.validateConversion(b,c);
+  assert.equal(b.head,head);
   assert(object(b)&&sha(head)&&b.head===head&&version(b.browser));
   assert(Array.isArray(b.checks)&&b.checks.every(v=>typeof v==='string'&&v.length>0));
   for(const k of ['errors','network','csp'])assert(Array.isArray(b[k])&&b[k].every(v=>typeof v==='string'));
   assert(Array.isArray(b.dialogs)&&b.dialogs.every(v=>object(v)&&typeof v.type==='string'&&typeof v.message==='string'));
   assert(!Object.hasOwn(b,'failure')||typeof b.failure==='string');
-  return {browser:b.browser,groups:b.checks.length,errors:b.errors.length,network:b.network.length,csp:b.csp.length,dialogs:b.dialogs.length,failure:Object.hasOwn(b,'failure'),complete:b.checks.at(-1)==='外部通信・CSP違反・例外なし'};
+  return {head:b.head,run:b.run,attempt:b.attempt,converter94C,browser:b.browser,groups:b.checks.length,errors:b.errors.length,network:b.network.length,csp:b.csp.length,dialogs:b.dialogs.length,failure:Object.hasOwn(b,'failure'),complete:b.checks.at(-1)==='外部通信・CSP違反・例外なし'};
 }
-const evidenceNames=['unit-test.txt','release-assets.txt','browser-result.json','01-welcome.png','03-sample-edit.png','04-city-edit.png','05-city-preview.png','sample-saved.json','sample.png','sample.svg','134-result.json','134-print.pdf','verification-summary.json'];
+const evidenceNames=['unit-test.txt','release-assets.txt','browser-result.json','legacy-fixture-result.json','01-welcome.png','03-sample-edit.png','04-city-edit.png','05-city-preview.png','sample-saved.json','sample.png','sample.svg','134-result.json','134-print.pdf','verification-summary.json'];
 function evidence(dir,name){
   const b=read(path.join(dir,name));
   if(name.endsWith('.png'))assert(b.length>=33&&b.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&b.readUInt32BE(8)===13&&b.toString('ascii',12,16)==='IHDR'&&b.readUInt32BE(16)>0&&b.readUInt32BE(20)>0&&b.toString('ascii',b.length-8,b.length-4)==='IEND');
   else if(name.endsWith('.svg')){const s=b.toString('utf8').trim();assert(/^(?:<\?xml[^?]*\?>\s*)?<svg(?:\s|>)/.test(s)&&/<\/svg>$/.test(s));}
   else if(name.endsWith('.pdf'))assert(b.toString('ascii',0,5)==='%PDF-'&&/%%EOF\s*$/.test(b.toString('latin1')));
-  else if(name.endsWith('.json')){const j=JSON.parse(b.toString('utf8'));assert(object(j)&&Object.keys(j).length>0);if(name==='sample-saved.json')assert.equal(j.schemaVersion,7);if(name==='verification-summary.json')assert.equal(j.schemaVersion,1);if(name==='134-result.json'){assert.equal(j.count,1);assert(typeof j.from==='string'&&typeof j.to==='string'&&Array.isArray(j.paths)&&j.paths.length>0&&Array.isArray(j.summary)&&j.summary.length===1);}}
+  else if(name.endsWith('.json')){const j=JSON.parse(b.toString('utf8'));assert(object(j)&&Object.keys(j).length>0);if(name==='sample-saved.json')assert.equal(j.schemaVersion,7);if(name==='verification-summary.json')assert.equal(j.schemaVersion,2);if(name==='134-result.json'){assert.equal(j.count,1);assert(typeof j.from==='string'&&typeof j.to==='string'&&Array.isArray(j.paths)&&j.paths.length>0&&Array.isArray(j.summary)&&j.summary.length===1);}}
 }
 function inspect(dir,name,parse){
   const p=path.join(dir,name);if(!fs.existsSync(p))return {state:'missing',value:null};
   const value=attempt(()=>parse(read(p)));return {state:value===null?'invalid':'valid',value};
 }
-function assess(out,proof,metadataValid,missing){
-  const u=proof.unit.value,r=proof.release.value,b=proof.browser.value;
+function assess(out,proof,metadataValid,missing,c){
+  const u=proof?.unit?.value,r=proof?.release?.value,b=proof?.browser?.value;
+  if(!attempt(()=>{legacy.validateFixture(proof.legacy.value,c);legacy.validateConversion(b,c);return true;}))return false;
   return Boolean(metadataValid&&stages.every(id=>out[id]==='success')&&Object.values(proof).every(p=>p.state==='valid')&&u&&u.tests>0&&u.pass===u.tests&&!u.topFailures&&!u.fail&&!u.cancelled&&!u.skipped&&!u.todo&&r&&r.groups===releaseLines.length&&b&&b.complete&&b.groups>0&&!b.failure&&!b.errors&&!b.network&&!b.csp&&!b.dialogs&&!missing.length);
 }
 // #164: fixed current repository identity; never infer it from URLs.
@@ -98,12 +102,13 @@ function validMeta(m){return Boolean(m&&sha(m.expected)&&m.actual===m.expected&&
 function report(e,dir='artifacts'){
   fs.mkdirSync(dir,{recursive:true});
   const m=metadata(e),out=Object.fromEntries(stages.map(id=>[id,status(e['OUT_'+id.toUpperCase()])]));
-  const proof={unit:inspect(dir,'unit-test.txt',b=>parseTap(b.toString('utf8'))),release:inspect(dir,'release-assets.txt',b=>parseRelease(b.toString('utf8'))),browser:inspect(dir,'browser-result.json',b=>parseBrowser(JSON.parse(b.toString('utf8')),m.actual))};
+  const c={head:m.actual,run:m.run,attempt:m.attempt};
+  const proof={unit:inspect(dir,'unit-test.txt',b=>parseTap(b.toString('utf8'))),release:inspect(dir,'release-assets.txt',b=>parseRelease(b.toString('utf8'))),legacy:inspect(dir,'legacy-fixture-result.json',b=>legacy.validateFixture(JSON.parse(b.toString('utf8')),c)),browser:inspect(dir,'browser-result.json',b=>{const p=parseBrowser(JSON.parse(b.toString('utf8')),m.actual,c);legacy.validateOutputs(dir,p,evidence);return p;})};
   const invalid=evidenceNames.filter(n=>n!=='verification-summary.json'&&!attempt(()=>{evidence(dir,n);return true;}));
-  const candidate=assess(out,proof,validMeta(m),invalid);
+  const candidate=assess(out,proof,validMeta(m),invalid,c);
   if(!validMeta(m))console.error('CI metadata identity/context mismatch');
-  const error=!validMeta(m)||['unit','release','browser'].some(id=>out[id]==='success'&&proof[id].state!=='valid')||(stages.every(id=>out[id]==='success')&&!candidate);
-  const result={schemaVersion:1,metadata:m,stages:out,evidence:proof,invalidOrMissing:invalid,verification:candidate?'candidate':'not-passed',report:error?'evidence-error':'generated',outsideCI:['Windows実Office','実LGWAN','物理印刷']};
+  const error=!validMeta(m)||['unit','release','legacy','browser'].some(id=>out[id]==='success'&&proof[id].state!=='valid')||(stages.every(id=>out[id]==='success')&&!candidate);
+  const result={schemaVersion:2,metadata:m,stages:out,evidence:proof,invalidOrMissing:invalid,verification:candidate?'candidate':'not-passed',report:error?'evidence-error':'generated',outsideCI:['Windows実Office','実LGWAN','物理印刷']};
   fs.writeFileSync(path.join(dir,'verification-summary.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx'});
   evidence(dir,'verification-summary.json');if(candidate)evidenceNames.forEach(n=>evidence(dir,n));
   fs.appendFileSync(e.GITHUB_OUTPUT,'candidate='+candidate+'\n');if(error)process.exitCode=1;
@@ -118,9 +123,15 @@ function verifyLight(dir){
   assert.deepEqual(fs.readdirSync(dir).sort(),[...payload,hashName].sort());
   assert.equal(read(path.join(dir,hashName)).toString('utf8'),payload.map(n=>digest(read(path.join(dir,n)))+'  '+n+'\n').join(''));
 }
-function candidateFor(e,r){const m=r?.metadata;return Boolean(r?.schemaVersion===1&&r.verification==='candidate'&&r.report==='generated'&&validMeta(m)&&validIdentity(envIdentity(e))&&m.event===e.GITHUB_EVENT_NAME&&m.pr===eventPR(e)&&m.actual===e.EXPECTED_HEAD&&m.run===e.GITHUB_RUN_ID&&m.attempt===e.GITHUB_RUN_ATTEMPT&&assess(r.stages,r.evidence,true,r.invalidOrMissing));}
+function candidateFor(e,r){const m=r?.metadata;return Boolean(r?.schemaVersion===2&&r.verification==='candidate'&&r.report==='generated'&&validMeta(m)&&validIdentity(envIdentity(e))&&m.event===e.GITHUB_EVENT_NAME&&m.pr===eventPR(e)&&m.actual===e.EXPECTED_HEAD&&m.run===e.GITHUB_RUN_ID&&m.attempt===e.GITHUB_RUN_ATTEMPT&&assess(r.stages,r.evidence,true,r.invalidOrMissing,{head:m.actual,run:m.run,attempt:m.attempt}));}
 function prepare(e,dir='development-artifact'){
-  assert(artifact(e,'DETAIL'));const r=json('artifacts/verification-summary.json');assert(candidateFor(e,r));fs.mkdirSync(dir);
+  assert(artifact(e,'DETAIL'));const r=json('artifacts/verification-summary.json');assert(candidateFor(e,r));
+  const c={head:r.metadata.actual,run:r.metadata.run,attempt:r.metadata.attempt};
+  assert.deepEqual(legacy.validateFixture(json('artifacts/legacy-fixture-result.json'),c),r.evidence.legacy.value);
+  const b=parseBrowser(json('artifacts/browser-result.json'),c.head,c);
+  assert.deepEqual(b,r.evidence.browser.value);legacy.validateOutputs('artifacts',b,evidence);
+  evidenceNames.forEach(n=>evidence('artifacts',n));
+  fs.mkdirSync(dir);
   for(const [src,name] of [['org-transition-maker.html',payload[0]],['samples/sample-city-reorg.json',payload[1]]]){
     const b=read(src);assert(b.equals(git('show',e.EXPECTED_HEAD+':'+src)));fs.writeFileSync(path.join(dir,name),b,{flag:'wx'});assert.equal(digest(read(path.join(dir,name))),digest(b));
   }

@@ -7,7 +7,8 @@ const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'artifacts');
-const report = { head: process.env.EXPECTED_HEAD || null, checks: [], errors: [], network: [], csp: [], dialogs: [] };
+const legacy = require('../ci/legacy-fixtures.cjs');
+const report = { ...legacy.context(process.env), head: process.env.EXPECTED_HEAD || null, checks: [], errors: [], network: [], csp: [], dialogs: [] };
 const pass = name => { report.checks.push(name); console.log('PASS', name); };
 async function main() {
   await fs.mkdir(out, { recursive: true });
@@ -1946,18 +1947,15 @@ async function main() {
     pass('#94-B P1 既存組織対応つきの部→局・取消・課B再利用・業務警告・14列CSV');
 
 
-    // #94-C 正式タグそのものをfile://で起動し、旧アプリの保存機能で生成したJSONを変換。
+    // #94-C 固定した正式版原本fixtureをfile://で起動し、旧アプリの保存機能で生成したJSONを変換。
     const converterDir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'otm-converter-'));
     const sha256=buf=>require('node:crypto').createHash('sha256').update(buf).digest('hex');
     const collectCsp=async()=>report.csp.push(...await page.evaluate(()=>window.__ciCsp||[]));
     report.converter94C=[];
     try{
-      const tags=[['v1.0.0','a55b65901f5c585ed39eb8bc84e0f5730b8ac084'],['v1.0.1','e76b458b7f0dfb85d29935c0b6d38ccb85e707ee']];
-      const git=(...args)=>require('node:child_process').execFileSync('git',args,{cwd:root,maxBuffer:8*1024*1024});
-      for(const [tag,sha] of tags){
-        assert.equal(git('rev-parse',tag+'^{commit}').toString().trim(),sha);
+      for(const {tag,bytes,actual:fixtureSha256} of legacy.loadFixtures()){
         const oldPath=path.join(converterDir,tag+'.html');
-        await fs.writeFile(oldPath,git('show',sha+':org-transition-maker.html'));
+        await fs.writeFile(oldPath,bytes);
         await collectCsp();await page.goto(pathToFileURL(oldPath).href);
         if(await page.locator('#newProjectDlg[open]').isVisible()){await click('#projectBlank');if(await page.locator('#projectPresetCreate').isVisible())await click('#projectPresetCreate');}
         const ids=await page.evaluate(()=>{
@@ -2085,9 +2083,9 @@ async function main() {
           assert.deepEqual(after,analysis);
           pass('#95 正式版v1.0.1実保存→変換→本体でL5切替・L6設定維持・Undo/Redo・JSON・CSV・品質');
         }
-        report.converter94C.push({tag,sha,oldHash,outputHash:sha256(await fs.readFile(path.join(out,newName))),oldChecks,analysis,rejection,ids,oldCount:flatten(old,true).length,newCount:flatten(n,false).length});
+        report.converter94C.push({tag,fixtureSha256,complete:true,operation95:tag==='v1.0.1',outputs:legacy.outputHashes(out,tag),oldHash,outputHash:sha256(await fs.readFile(path.join(out,newName))),oldChecks,analysis,rejection,ids,oldCount:flatten(old,true).length,newCount:flatten(n,false).length});
       }
-      pass('#94-C 両正式タグの実保存、独立変換・警告・拒否・原本ハッシュ・本体実読込・CSV・再保存');
+      pass('#94-C 両正式版fixtureの実保存、独立変換・警告・拒否・原本ハッシュ・本体実読込・CSV・再保存');
     }finally{await fs.rm(converterDir,{recursive:true,force:true});}
 
 

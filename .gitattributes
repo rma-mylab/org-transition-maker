@@ -1,0 +1,1 @@
+tests/fixtures/legacy/*.html -text -filter -ident -working-tree-encoding

@@ -7,6 +7,7 @@ on:
       - 'org-transition-json-converter.html'
       - 'samples/**'
       - 'tests/**'
+      - '.gitattributes'
       - 'scripts/release.ps1'
       - 'scripts/release-contract.ps1'
       - 'scripts/release-flow.ps1'
@@ -20,6 +21,7 @@ on:
       - 'org-transition-json-converter.html'
       - 'samples/**'
       - 'tests/**'
+      - '.gitattributes'
       - 'scripts/release.ps1'
       - 'scripts/release-contract.ps1'
       - 'scripts/release-flow.ps1'
@@ -46,6 +48,7 @@ jobs:
         with:
           ref: ${{ env.EXPECTED_HEAD }}
           persist-credentials: false
+          fetch-tags: false
       - name: HEADと環境確認
         id: head
         run: |
@@ -61,9 +64,9 @@ jobs:
           set -o pipefail
           mkdir -p artifacts
           node --test --test-reporter=tap tests/*.test.cjs | tee artifacts/unit-test.txt
-      - name: 変換元の正式タグを取得（検証専用）
-        id: tags
-        run: git fetch --no-tags origin refs/tags/v1.0.0:refs/tags/v1.0.0 refs/tags/v1.0.1:refs/tags/v1.0.1
+      - name: 旧正式版fixtureの整合確認
+        id: legacy
+        run: node tests/ci/legacy-fixtures.cjs
       - name: 配布添付集合の非破壊検証
         id: release
         shell: pwsh
@@ -92,7 +95,7 @@ jobs:
           OUT_CHECKOUT: ${{ steps.checkout.outcome }}
           OUT_HEAD: ${{ steps.head.outcome }}
           OUT_UNIT: ${{ steps.unit.outcome }}
-          OUT_TAGS: ${{ steps.tags.outcome }}
+          OUT_LEGACY: ${{ steps.legacy.outcome }}
           OUT_RELEASE: ${{ steps.release.outcome }}
           OUT_DEPENDENCIES: ${{ steps.dependencies.outcome }}
           OUT_AUDIT: ${{ steps.audit.outcome }}
