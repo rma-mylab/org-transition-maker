@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 15
     env:
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - name: 検証対象を取得
         id: checkout
@@ -88,7 +89,6 @@ jobs:
         id: report
         if: always()
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           OUT_CHECKOUT: ${{ steps.checkout.outcome }}
           OUT_HEAD: ${{ steps.head.outcome }}
           OUT_UNIT: ${{ steps.unit.outcome }}
