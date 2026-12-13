@@ -113,16 +113,17 @@ try {
         }
         $global:otmFixture_state.downloadCalls++
         $headers=@(for($i=0;$i -lt $args.Count;$i++){if($args[$i] -ceq '--header'){$args[$i+1]}})
-        if($args[0] -cne '--disable' -or $args -cnotcontains '--location' -or $args -ccontains '--location-trusted' -or
+        if($args[0] -cne '--disable' -or $args -ccontains '--location' -or $args -ccontains '--location-trusted' -or
             $args[[Array]::IndexOf($args,'--proto')+1] -cne '=https' -or
             $args[[Array]::IndexOf($args,'--proto-redir')+1] -cne '=https' -or
-            $args[[Array]::IndexOf($args,'--write-out')+1] -cne '%{http_code}') { throw 'Unsafe download arguments.' }
+            $args[[Array]::IndexOf($args,'--write-out')+1] -cne '%{http_code}|%{url_effective}|%{redirect_url}') { throw 'Unsafe download arguments.' }
         $expectedAccept=if($url -cmatch '/actions/artifacts/[1-9][0-9]*/zip$'){'application/vnd.github+json'}elseif($url -cmatch '/releases/assets/[1-9][0-9]*$'){'application/octet-stream'}else{$null}
         if($expectedAccept) {
             if($headers.Count -ne 2 -or $headers -cnotcontains "Accept: $expectedAccept" -or $headers -cnotcontains "Authorization: Bearer $env:GH_TOKEN"){throw 'Incorrect download authentication or Accept.'}
         }elseif($headers.Count -ne 0){throw 'Unexpected public download authentication.'}
         $out=$args[[Array]::IndexOf($args,'--output')+1]
         if($url -cmatch '^https://rma-mylab\.github\.io/org-transition-maker/(org-transition-maker\.html)?$'){
+            if($global:otmFixture_state.pagesRedirect){return "302|$url|https://example.invalid/pages"}
             if($global:otmFixture_state.badPages){[IO.File]::WriteAllText($out,'bad pages')}else{[IO.File]::Copy((Join-Path $global:otmFixture_localRepo 'org-transition-maker.html'),$out)}
         }elseif($url -cmatch '^https://api\.github\.com/repos/rma-mylab/org-transition-maker/releases/assets/([0-9]+)$'){
             $id=[long]$Matches[1]
@@ -136,23 +137,25 @@ try {
                 if($global:otmFixture_state.downloadStatus -ceq '415'){
                     # ネットワークなしの実native stderr/exit経路。
                     $child=(Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
-                    & $child -NoProfile -Command '[Console]::Error.WriteLine("synthetic-secret https://example.invalid/?sig=synthetic-signature"); [Console]::Write("415"); exit 22'
+                    & $child -NoProfile -Command '[Console]::Error.WriteLine("synthetic-secret https://example.invalid/?sig=synthetic-signature"); [Console]::Write("415|https://api.github.com/repos/rma-mylab/org-transition-maker/actions/artifacts/600/zip|"); exit 22'
                     $global:LASTEXITCODE=$LASTEXITCODE
                     return
                 }
                 Write-Error 'synthetic-secret https://example.invalid/?sig=synthetic-signature' -ErrorAction Continue
                 $global:LASTEXITCODE=$global:otmFixture_state.downloadExit
-                return $global:otmFixture_state.downloadStatus
+                return "$($global:otmFixture_state.downloadStatus)|$url|"
             }
-            # 合成の中間302→最終200。curl自身が追従し最終statusだけを返す契約。
+            # Explicit redirect is inspected before the next request.
             $global:otmFixture_state.redirects++
+            if($global:otmFixture_state.oldRedirect){return "302|$url|https://api.github.com/repos/rmatsuoka-jpn/org-transition-maker/actions/artifacts/600/zip"}
+            return "302|$url|https://storage.example.invalid/fixture.zip?sig=synthetic"
+        }elseif($url -ceq 'https://storage.example.invalid/fixture.zip?sig=synthetic'){
             if($global:otmFixture_state.badZip){[IO.File]::WriteAllText($out,'corrupt archive')}else{[IO.File]::Copy($global:otmFixture_state.zip,$out)}
         }else{throw 'Unexpected fixture download.'}
         if($global:otmFixture_state.changeBody -and $url -cmatch '/releases/assets/[1-9][0-9]*$'){
             $global:otmFixture_state.release.body=$global:otmFixture_state.release.body.Replace("`r`n","`n")
         }
-        # curl follows an intermediate redirect internally and emits only final status.
-        return '200'
+        return "200|$url|"
     }
     $env:GITHUB_REPOSITORY_ID='1480648367'
     $env:GITHUB_REPOSITORY_OWNER_ID='235097729'
@@ -355,6 +358,12 @@ try {
     $global:otmFixture_state.badPages=$true
     RejectPublished 'Pages content mismatch'
     $global:otmFixture_state.badPages=$false
+    $global:otmFixture_state.pagesRedirect=$true
+    RejectPublished 'Download failed or redirect forbidden'
+    $global:otmFixture_state.pagesRedirect=$false
+    $global:otmFixture_state.oldRedirect=$true
+    RejectPublished 'Download redirect destination forbidden'
+    $global:otmFixture_state.oldRedirect=$false
     $global:otmFixture_state.failedRun=$true
     RejectPublished
     $global:otmFixture_state.failedRun=$false

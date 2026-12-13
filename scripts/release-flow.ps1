@@ -95,25 +95,48 @@ function Download([ValidateSet('Pages','ReleaseAsset','ApprovedArtifact')][strin
         }
         default { throw 'Invalid download purpose.' }
     }
-    $arguments=@('--disable','--fail','--silent','--show-error','--location','--max-time','90','--proto','=https','--proto-redir','=https','--output',$Path,'--write-out','%{http_code}')
-    if($accept) {
-        if(!$env:GH_TOKEN) { throw 'Missing download authentication.' }
-        $arguments+=@('--header',"Authorization: Bearer $env:GH_TOKEN",'--header',"Accept: $accept")
-    }
+    if($accept -and !$env:GH_TOKEN) { throw 'Missing download authentication.' }
+    # Pages must be direct; assets may use HTTPS signed storage redirects.
+    # Validate each Location before access. Never forward credentials beyond the initial API URL.
+    $current=$Url
+    $timer=[Diagnostics.Stopwatch]::StartNew()
     Write-Host "Download purpose=$Purpose id=$id stage=start"
-    $status='unknown';$exitCode=-1
-    $PSNativeCommandUseErrorActionPreference=$false
-    try {
-        $result=@(& curl @arguments $Url 2>&1)
-        $exitCode=[int]$LASTEXITCODE
-        $codes=@($result | Where-Object { $_ -is [string] -and $_ -cmatch '^[0-9]{3}$' })
-        if($codes.Count -eq 1) { $status=$codes[0] }
-    } catch {
-        Write-Host "Download purpose=$Purpose id=$id stage=failed status=unknown exit=-1"
-        throw 'Download invocation failed.'
+    for($hop=0;$hop -le 5;$hop++) {
+        $remaining=[int][Math]::Ceiling(90-$timer.Elapsed.TotalSeconds)
+        if($remaining -le 0) { throw 'Download time limit exceeded.' }
+        $arguments=@('--disable','--fail','--silent','--show-error','--max-time',[string]$remaining,'--proto','=https','--proto-redir','=https','--output',$Path,'--write-out','%{http_code}|%{url_effective}|%{redirect_url}')
+        if($accept -and $hop -eq 0) {
+            $arguments+=@('--header',"Authorization: Bearer $env:GH_TOKEN",'--header',"Accept: $accept")
+        }
+        $status='unknown';$exitCode=-1
+        $PSNativeCommandUseErrorActionPreference=$false
+        try {
+            $result=@(& curl @arguments $current 2>&1)
+            $exitCode=[int]$LASTEXITCODE
+            $codes=@($result | Where-Object { $_ -is [string] -and $_ -cmatch '^[0-9]{3}\|[^|\r\n]*\|[^|\r\n]*$' })
+            $effective='';$next=''
+            if($codes.Count -eq 1) {
+                $parts=$codes[0].Split('|')
+                $status=$parts[0];$effective=$parts[1];$next=$parts[2]
+            }
+        } catch {
+            Write-Host "Download purpose=$Purpose id=$id stage=failed status=unknown exit=-1"
+            throw 'Download invocation failed.'
+        }
+        Write-Host "Download purpose=$Purpose id=$id stage=end status=$status exit=$exitCode"
+        if($exitCode -ne 0 -or $effective -cne $current) { throw 'Download failed or effective URL mismatch.' }
+        if($status -ceq '200') {
+            if($next -or !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Download failed or final HTTP status is not 200.' }
+            return
+        }
+        if(!$accept -or $status -cnotin @('301','302','303','307','308') -or !$next -or $hop -eq 5) { throw 'Download failed or redirect forbidden.' }
+        $uri=$null
+        if(![Uri]::TryCreate($next,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -cne 'https' -or !$uri.Host -or $uri.UserInfo -or $uri.Fragment -or !$uri.IsDefaultPort -or
+            $uri.Host -ieq 'rmatsuoka-jpn.github.io' -or [Uri]::UnescapeDataString($uri.AbsolutePath) -match '(?:^|/)rmatsuoka-jpn/org-transition-maker(?:/|$|\.git$)') { throw 'Download redirect destination forbidden.' }
+        if(Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+        $current=$next
     }
-    Write-Host "Download purpose=$Purpose id=$id stage=end status=$status exit=$exitCode"
-    if($exitCode -ne 0 -or $status -cne '200' -or !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Download failed or final HTTP status is not 200.' }
+    throw 'Download redirect limit exceeded.'
 }
 function FetchCommit([string]$Sha) {
     if($Sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit.' }
@@ -318,7 +341,7 @@ try {
         foreach($name in @('org-transition-maker.html','manual.pdf')) {
             $file=Join-Path $candidate.directory $name
             $url="https://uploads.github.com/repos/$repo/releases/$ReleaseId/assets?name="+[Uri]::EscapeDataString($name)
-            $a=Run 'curl' @('--fail','--silent','--show-error','--max-time','90','--proto','=https','--request','POST','--header',"Authorization: Bearer $env:GH_TOKEN",'--header','Content-Type: application/octet-stream','--data-binary',('@'+$file),$url) | Out-String | ConvertFrom-Json -AsHashtable
+            $a=Run 'curl' @('--disable','--fail','--silent','--show-error','--max-time','90','--proto','=https','--request','POST','--header',"Authorization: Bearer $env:GH_TOKEN",'--header','Content-Type: application/octet-stream','--data-binary',('@'+$file),$url) | Out-String | ConvertFrom-Json -AsHashtable
             if($a.id -le 0 -or $a.name -cne $name -or $a.state -cne 'uploaded' -or $a.digest -cne ('sha256:'+$candidate.hashes[$name]) -or $a.size -ne (Get-Item -LiteralPath $file).Length) { throw 'Upload response mismatch; inspect new draft manually.' }
             $uploaded[$name]=@{id=$a.id;size=$a.size;digest=$a.digest}
         }
