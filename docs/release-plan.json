@@ -1,11 +1,11 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.1",
   "schema": 7,
   "manualPath": "docs/manual/manual-v200.pdf",
   "manualVersion": "2.0.0",
   "manualSha256": "273e8fed94e0ec70a85ff5fbc63dd4551a7789a97e4a8adecef22f4520bdaebb",
   "flowContract": 2,
-  "managementIssue": 155,
-  "manualReason": "基本操作・schema7を維持。白紙作成のプリセット選択と描画復帰通知等はアプリ内操作ガイド・USER_GUIDEで補足。承認済みv2.0.0 PDF原本の実SHA-256がv2.0.1正式配布PDFと一致。再生成・版表記変更なし。",
-  "manualApproval": "https://github.com/rmatsuoka-jpn/org-transition-maker/issues/155"
+  "managementIssue": 167,
+  "manualReason": "基本操作・schema7は維持。遷移線強調固定は既存ホバー確認に追加される補助操作で、USER_GUIDEに記載済み。承認済みv2.0.0 PDF原本の実SHA-256がv2.1.0正式配布PDFと一致。再生成・版表記変更なし。",
+  "manualApproval": "https://github.com/rma-mylab/org-transition-maker/issues/167"
 }
