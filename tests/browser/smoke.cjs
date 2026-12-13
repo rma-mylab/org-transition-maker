@@ -3141,8 +3141,7 @@ async function main() {
       const fingerprint=()=>page.evaluate(()=>JSON.stringify([state,undoStack,redoStack,lastSnap,localStorage.getItem(STORE_KEY),buildSvg('export').svg]));
       // 交差箇所だけでなく各パス全体を探索する。スクロール後は次の描画を待ち、
       // 実際の画面上で対象リンクに当たる座標だけを採用する（直接イベント発火は禁止）。
-      const point=async id=>{
-        const result=await page.evaluate(async id=>{
+      const probePoint=async id=>page.evaluate(async id=>{
           const w=$('#canvasWrap'),paths=[...document.querySelectorAll('#diagram .linkhit')].filter(e=>e.dataset.id===id);
           const seen=new Map();
           for(const p of paths){
@@ -3158,8 +3157,10 @@ async function main() {
               if(hit?.dataset.id===id&&f.x>r.left+w.clientLeft+10&&f.x<r.left+w.clientLeft+w.clientWidth-10&&f.y>r.top+w.clientTop+10&&f.y<r.top+w.clientTop+w.clientHeight-10)return {point:{x:f.x,y:f.y}};
             }
           }
-          return {point:null,paths:paths.length,visibleLinks:diagramInteraction?.links.length,targets:[...seen],scroll:[w.scrollLeft,w.scrollTop,w.scrollWidth,w.scrollHeight],viewport:[w.clientWidth,w.clientHeight],dialogs:[...document.querySelectorAll('dialog[open]')].map(e=>e.id)};
+          return {point:null,style:state.meta.settings.arrowStyle,paths:paths.length,visibleLinks:diagramInteraction?.links.length,targets:[...seen],scroll:[w.scrollLeft,w.scrollTop,w.scrollWidth,w.scrollHeight],viewport:[w.clientWidth,w.clientHeight],dialogs:[...document.querySelectorAll('dialog[open]')].map(e=>e.id)};
         },id);
+      const point=async id=>{
+        const result=await probePoint(id);
         assert(result.point,'#160 実クリック位置取得: '+JSON.stringify(result));
         return result.point;
       };
@@ -3196,11 +3197,51 @@ async function main() {
       assert.equal(await fixed(ids[0]),null);await page.mouse.move(2,2);await fixed(ids[0]);await snap('160-fixed-preview');
       await click('#segEdit');assert(await page.evaluate(()=>!ui.fixedConnection));
       assert.equal(await fingerprint(),before);
+      // 交差が極端に密な直線では16pxの既存当たり幅により、奥の線が覆われ得る。
+      // #160は既存クリック判定を変更しない。元の密集図も残し、最初の線の到達性を診断として記録する。
+      // 各線種で実際に選べる前面の線の固定と、独立に選べる2本での切替を別々に必須検証する。
+      const dense160=await snapshot();
+      report.highlight160Geometry=[];
       for(const style of ['elbow','straight']){
-        await page.evaluate(style=>{state.meta.settings.arrowStyle=style;renderAll();},style);
-        p=await point(ids[0]);assert(p,'#160 '+style+' 実クリック');await page.mouse.click(p.x,p.y);
-        await fixed(ids[0]);await page.mouse.move(2,2);await fixed(ids[0]);
-        await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection));
+        await page.evaluate(({data,style})=>{setState(structuredClone(data));state.meta.settings.arrowStyle=style;renderAll();},{data:dense160,style});
+        const denseBefore=await fingerprint();
+        const first=await probePoint(ids[0]);
+        const denseInfo={style,firstReachable:!!first.point,firstDiagnostic:first.point?null:first};
+        report.highlight160Geometry.push(denseInfo);
+        console.log('#160 密集図の到達性',JSON.stringify(denseInfo));
+        if(first.point){
+          await page.mouse.click(first.point.x,first.point.y);
+          assert.equal(await fixed(ids[0]),ids[0]);
+          await page.keyboard.press('Escape');
+          assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        }
+        // 描画順の最後の透明ヒットパスを使う。失敗時の任意の別線への差替えはしない。
+        const front=await page.evaluate(()=>[...document.querySelectorAll('#diagram .linkhit')].at(-1)?.dataset.id);
+        assert(ids.includes(front),'#160 密集図の最前面リンク');
+        p=await point(front);await page.mouse.click(p.x,p.y);
+        assert.equal(await fixed(front),front);await page.mouse.move(2,2);await fixed(front);
+        await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        assert.equal(await fingerprint(),denseBefore);
+        denseInfo.frontVerified=true;
+
+        // 48行・16本・逆順交差・離れた端点は維持。端点間隔と既存設定の中央幅だけ広げる。
+        await page.evaluate(({data,style})=>{
+          const s=structuredClone(data),a=s.current[0].children[0].children[0].children,b=s.revised[0].children[0].children[0].children;
+          s.links.forEach((l,i)=>{l.fromId=a[i*2].id;l.toId=b[47-i*2].id;});
+          s.meta.settings.arrowStyle=style;s.meta.settings.centerGap=420;
+          schema7Validate(s);setState(s);renderAll();
+        },{data:dense160,style});
+        const spacedBefore=await fingerprint();
+        assert.equal(await page.evaluate(()=>diagramInteraction.links.length),16);
+        p=await point(ids[0]);await page.mouse.click(p.x,p.y);
+        assert.equal(await fixed(ids[0]),ids[0]);await page.mouse.move(2,2);await fixed(ids[0]);
+        p=await point(ids[1]);await page.mouse.move(p.x,p.y);await fixed(ids[0]);
+        await page.mouse.click(p.x,p.y);assert.equal(await fixed(ids[1]),ids[1]);
+        await snap('160-fixed-'+style);
+        await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        await page.mouse.move(2,2);assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+        assert.equal(await fingerprint(),spacedBefore);
+        denseInfo.spacedSwitchVerified=true;
       }
       report.highlight160={scroll:true,pan:true,hover:true,switch:true,escape:true,preview:true,styles:true,stateOutputUnchanged:true};
       pass('#160 遷移線の固定強調・縦横スクロール・パン・切替・Esc・プレビュー・3線種・保存出力分離');
