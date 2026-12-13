@@ -3187,6 +3187,45 @@ async function main() {
       await page.mouse.move(center.x+(panStart.x<panStart.maxX/2?-80:80),center.y+(panStart.y<panStart.maxY/2?-100:100),{steps:5});
       await page.mouse.up({button:'middle'});assert.notEqual((await scroll()).y,panStart.y);
       await fixed(ids[0]);await page.mouse.move(2,2);await fixed(ids[0]);
+      // #160 P2-01: 通常の左ボタン余白パンは中ボタンとは別の経路。
+      // DOMから実座標を選び、実マウス操作のみでパンと意図的なクリックを区別する。
+      const blankPoint=()=>page.evaluate(()=>{
+        const w=$('#canvasWrap'),r=w.getBoundingClientRect(),left=r.left+w.clientLeft,top=r.top+w.clientTop;
+        for(let y=top+80;y<top+w.clientHeight-80;y+=13){
+          for(let x=left+90;x<left+w.clientWidth-90;x+=13){
+            const hit=document.elementFromPoint(x,y);
+            if(w.contains(hit)&&canvasBackground(hit))return {x,y};
+          }
+        }
+        return null;
+      });
+      let blank=await blankPoint();assert(blank,'#160 左パンの実余白座標');
+      const leftStart=await scroll();
+      await page.mouse.move(blank.x,blank.y);await page.mouse.down({button:'left'});
+      await page.mouse.move(blank.x+(leftStart.x<leftStart.maxX/2?-60:60),blank.y+(leftStart.y<leftStart.maxY/2?-70:70),{steps:6});
+      await page.mouse.up({button:'left'});
+      assert.notEqual((await scroll()).y,leftStart.y,'#160 左パンによる縦移動');
+      assert(await page.evaluate(()=>!panDrag&&suppressPanClick),'#160 左パン終了・クリック抑止');
+      assert.equal(await fixed(ids[0]),ids[0]);
+      await snap('160-left-pan');
+      const oldZoom=await page.evaluate(()=>ui.zoom);
+      blank=await blankPoint();assert(blank,'#160 ズーム用余白');
+      await page.mouse.move(blank.x,blank.y);
+      await page.keyboard.down('Control');
+      try{await page.mouse.wheel(0,-100);await page.waitForFunction(z=>ui.zoom>z,oldZoom);}
+      finally{await page.keyboard.up('Control');}
+      await fixed(ids[0]);
+      blank=await blankPoint();assert(blank,'#160 編集空白解除の実座標');
+      await page.mouse.click(blank.x,blank.y);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 編集空白クリック解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
+      await page.keyboard.press('Control+f');
+      assert(await page.evaluate(()=>!!ui.search&&!ui.fixedConnection),'#160 検索開始で固定解除');
+      await page.keyboard.press('Escape');
+      assert(await page.evaluate(()=>!ui.search&&!ui.fixedConnection));
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
+      assert.equal(await fingerprint(),before);
       p=await point(ids[1]);assert(p,'#160 実クリック位置2');await page.mouse.move(p.x,p.y);await fixed(ids[0]);
       await page.mouse.click(p.x,p.y);assert.equal(await fixed(ids[1]),ids[1]);await snap('160-fixed-edit');
       await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
@@ -3195,6 +3234,11 @@ async function main() {
       await click('#segPreview');
       p=await point(ids[0]);assert(p,'#160 プレビュー実クリック');await page.mouse.click(p.x,p.y);
       assert.equal(await fixed(ids[0]),null);await page.mouse.move(2,2);await fixed(ids[0]);await snap('160-fixed-preview');
+      blank=await blankPoint();assert(blank,'#160 プレビュー空白解除の実座標');
+      await page.mouse.click(blank.x,blank.y);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 プレビュー空白クリック解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
       await click('#segEdit');assert(await page.evaluate(()=>!ui.fixedConnection));
       assert.equal(await fingerprint(),before);
       // 交差が極端に密な直線では16pxの既存当たり幅により、奥の線が覆われ得る。
@@ -3243,6 +3287,59 @@ async function main() {
         assert.equal(await fingerprint(),spacedBefore);
         denseInfo.spacedSwitchVerified=true;
       }
+      // 共通幹を持つ実図を独立した架空fixtureで確認（2本の分岐と無関係な1本）。
+      const shared=await page.evaluate(data=>{
+        const s=structuredClone(data),a=s.current[0].children[0].children[0].children,b=s.revised[0].children[0].children[0].children;
+        s.links=s.links.slice(0,3);
+        s.links[0].fromId=a[8].id;s.links[0].toId=b[12].id;
+        s.links[1].fromId=a[8].id;s.links[1].toId=b[24].id;
+        s.links[2].fromId=a[28].id;s.links[2].toId=b[30].id;
+        s.meta.settings.arrowStyle='curve';s.meta.settings.centerGap=420;
+        schema7Validate(s);setState(s);renderAll();
+        return {ids:s.links.slice(0,2).map(l=>l.id).sort(),other:s.links[2].id,ends:[a[8].id,b[12].id,b[24].id],otherEnds:[a[28].id,b[30].id]};
+      },dense160);
+      const sharedBefore=await fingerprint();
+      const trunkPoint=()=>page.evaluate(async ids=>{
+        const w=$('#canvasWrap'),same=el=>el&&JSON.stringify(JSON.parse(el.dataset.relLinks).sort())===JSON.stringify(ids);
+        const paths=[...document.querySelectorAll('#diagram .rel-shared .rel-trunk-hit')].filter(p=>same(p.closest('[data-rel-links]')));
+        for(const path of paths){
+          for(const f of [.5,.25,.75,.15,.85]){
+            const pos=path.getPointAtLength(path.getTotalLength()*f),r=w.getBoundingClientRect(),q=pos.matrixTransform(path.getScreenCTM());
+            w.scrollLeft+=q.x-(r.left+w.clientLeft+w.clientWidth/2);w.scrollTop+=q.y-(r.top+w.clientTop+w.clientHeight/2);
+            await new Promise(requestAnimationFrame);
+            const at=pos.matrixTransform(path.getScreenCTM()),hit=document.elementFromPoint(at.x,at.y);
+            if(w.contains(hit)&&!hit.closest('[data-kind]')&&same(hit.closest('.rel-shared[data-rel-links]'))&&
+              at.x>r.left+w.clientLeft+10&&at.x<r.left+w.clientLeft+w.clientWidth-10&&at.y>r.top+w.clientTop+10&&at.y<r.top+w.clientTop+w.clientHeight-10)return {x:at.x,y:at.y};
+          }
+        }
+        return null;
+      },shared.ids);
+      const verifyShared=()=>page.evaluate(({ids,other,ends,otherEnds})=>{
+        const groups=[...document.querySelectorAll('#diagram [data-rel-kind]')];
+        const arrows=groups.filter(g=>g.dataset.relKind==='arrow'),rows=groups.filter(g=>g.dataset.relKind==='row');
+        const matching=id=>arrows.filter(g=>JSON.parse(g.dataset.relLinks).includes(id));
+        const rowIs=(id,dim)=>rows.some(g=>g.dataset.relId===id)&&rows.filter(g=>g.dataset.relId===id).every(g=>g.classList.contains('rel-dim')===dim);
+        return !ui.selected&&!ui.multi.length&&JSON.stringify([...(ui.fixedConnection?.ids||[])].sort())===JSON.stringify(ids)&&
+          ids.every(id=>matching(id).length&&matching(id).every(g=>!g.classList.contains('rel-dim')))&&
+          matching(other).length>0&&matching(other).every(g=>g.classList.contains('rel-dim'))&&
+          ends.every(id=>rowIs(id,false))&&otherEnds.every(id=>rowIs(id,true));
+      },shared);
+      p=await trunkPoint();assert(p,'#160 共通幹の実クリック座標');
+      await page.mouse.click(p.x,p.y);assert(await verifyShared(),'#160 共通幹・全端点強調・無関係線淡色・選択なし');
+      await page.mouse.move(2,2);assert(await verifyShared(),'#160 共通幹の図外移動');
+      await page.evaluate(()=>renderDiagram());assert(await verifyShared(),'#160 共通幹の同一構成再描画');
+      await snap('160-fixed-shared');
+      await page.keyboard.press('Escape');
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      assert.equal(await fingerprint(),sharedBefore);
+      // 対象消失時の再描画は実際の描画処理に架空fixture変更を与えて確認する。
+      p=await trunkPoint();assert(p);await page.mouse.click(p.x,p.y);assert(await verifyShared());
+      await page.evaluate(id=>{state.links=state.links.filter(l=>l.id!==id);schema7Validate(state);renderDiagram();},shared.ids[1]);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 共通幹構成消失で解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      report.highlight160Supplement={leftPan:true,zoom:true,editBlank:true,previewBlank:true,search:true,sharedClick:true,sharedEnds:true,sharedNoSelection:true,sharedRedraw:true,sharedRemoval:true};
+      pass('#160 P2-01 左余白パン・ズーム・空白解除・検索・共通幹と構成消失');
       report.highlight160={scroll:true,pan:true,hover:true,switch:true,escape:true,preview:true,styles:true,stateOutputUnchanged:true};
       pass('#160 遷移線の固定強調・縦横スクロール・パン・切替・Esc・プレビュー・3線種・保存出力分離');
     }
