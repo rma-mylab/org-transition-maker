@@ -5,7 +5,7 @@ Codex、Claude Code など、どのツールから作業する場合も共通の
 
 ## 現行情報の確認と正本
 
-- 正式版は [Releases](https://github.com/rmatsuoka-jpn/org-transition-maker/releases/latest)、開発対象は作業開始時のmain・対象PRのHEADで確認する。Pagesはmain追従の体験版。版番号・SHA・進捗をこの文書に毎回転記しない。
+- 正式版は [Releases](https://github.com/rma-mylab/org-transition-maker/releases/latest)、開発対象は作業開始時のmain・対象PRのHEADで確認する。Pagesはmain追従の体験版。版番号・SHA・進捗をこの文書に毎回転記しない。
 - AGENTS.md＝継続ルール、Issue＝要望・承認済み仕様・完了条件、PR＝進捗・検証・承認・次作業、Actions＝実行結果・成果物、Releases＝正式配布版、CHANGELOG＝変更履歴。過去の個別承認と証跡は保持する。
 - v2.0.0総合検証・正式配布は #122・#132、v2.0.1修正・配布は #134・#137、[証跡一覧](docs/plans/issue-122-verification-baseline.md) に記録済み。今後の正式配布はHTMLと固定配布名 manual.pdf の2添付、操作影響が軽微なら承認済みマニュアル原本流用、通常ZIP廃止、Prepare内照合・公開後自動照合（#140・#141・#143）。現行の配布契約・失敗時停止・事前承認記録は [RELEASE.md](docs/RELEASE.md) に従う。v2.1.0で2添付・固定名導線・手動公開後照合を実証し、管理者完了承認済み（#155）。自動照合成功・通常2操作の実証は#143で継続する。独立JSON変換HTMLは必要な利用者への管理者個別配布（#94・#130）。
 - 現行検証CIは verify.yml を正とする。関数テスト・PowerShell配布資産検証・CI依存監査・file://実ブラウザ試験を維持する。
@@ -81,7 +81,7 @@ Codex、Claude Code など、どのツールから作業する場合も共通の
 - 開発専用のテスト依存・CIフォントは許容するが、アプリ本体・配布物へのnpm依存、ビルド、外部通信、CSP緩和は禁止のまま。詳細は [開発環境](docs/chatgpt-development-environment.md) を参照する。
 - PR更新時のCIはドラフトでも対象パス変更時に実行し、古い同一PRのrunはキャンセルする。文書のみで対象外の場合はrun未発生を記録し、成功扱いしない。正式配布の最終main push CI/Pagesは必須（RELEASE.md）。変更に関連するテストに限定し、最終HEADの結果と成果物を確認してPRに記録する。
 
-- 現行スキーマ7は#94承認済みの互換性廃止方針に従う。外部入力・出力・ブラウザ保存を変更する際は、[セキュリティ開発ガイド](https://github.com/rmatsuoka-jpn/only-CGPT-manual/blob/main/docs/security-guide.md) と [開発環境](docs/chatgpt-development-environment.md) の検証範囲に従い、異常入力・状態保護・表示／出力・保存成否を重点確認する。未確認事項・未修正の問題の詳細は公開PRに載せない。
+- 現行スキーマ7は#94承認済みの互換性廃止方針に従う。外部入力・出力・ブラウザ保存を変更する際は、[セキュリティ開発ガイド](https://github.com/rma-mylab/only-CGPT-manual/blob/main/docs/security-guide.md) と [開発環境](docs/chatgpt-development-environment.md) の検証範囲に従い、異常入力・状態保護・表示／出力・保存成否を重点確認する。未確認事項・未修正の問題の詳細は公開PRに載せない。
 
 ## 変更リスク別の開発・検証（#144）
 

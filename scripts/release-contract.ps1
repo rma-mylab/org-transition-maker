@@ -1,5 +1,16 @@
 # Pure checks for the new two-asset release contract. No remote mutations.
 # Dot-source from the release entry point and the non-destructive tests.
+# #164: fixed current identity and a single historical read-only approval scope.
+function Get-ReleaseIdentity {
+    @{repo='rma-mylab/org-transition-maker';repositoryId='1480648367';ownerId='235097729';serverUrl='https://github.com';recordedBy='rma-mylab'}
+}
+function Assert-ReleaseRepository($Repository) {
+    $i=Get-ReleaseIdentity
+    if(!$Repository -or $Repository.full_name -cne $i.repo -or [string]$Repository.id -cne $i.repositoryId -or [string]$Repository.owner.id -cne $i.ownerId) { throw 'Repository identity mismatch.' }
+}
+function Test-LegacyApprovalScope([int]$Issue,[string]$Tag,[string]$Commit,[string]$PlanBlob,[long]$ReleaseId) {
+    $Issue -eq 155 -and $Tag -ceq 'v2.1.0' -and $Commit -ceq '27ff6883b11c71789db69725fc090cfe52f59363' -and $PlanBlob -ceq '8819fc53810dbcabe97236d7beabfa3559f11ff8' -and $ReleaseId -eq 474676212
+}
 function Read-ReleasePlan([string]$Json) {
     $doc = [System.Text.Json.JsonDocument]::Parse($Json)
     try {
@@ -164,18 +175,36 @@ function Read-StrictJson([string]$Json) {
     } finally { $doc.Dispose() }
     return (ConvertFrom-Json -InputObject $Json -AsHashtable)
 }
-function Get-ReleaseApproval($Comments,[int]$Issue,[string]$Tag,[string]$Commit,[string]$PlanBlob,[string]$Type) {
+function Get-ReleaseApproval($Comments,[int]$Issue,[string]$Tag,[string]$Commit,[string]$PlanBlob,[string]$Type,[long]$LegacyPublishedReleaseId=0) {
+    $identity=Get-ReleaseIdentity
+    $legacy=$LegacyPublishedReleaseId -ne 0
+    if($legacy -and !(Test-LegacyApprovalScope $Issue $Tag $Commit $PlanBlob $LegacyPublishedReleaseId)) { throw 'Invalid historical approval scope.' }
     if ($Type -cnotin @('PREPARE_APPROVED','PUBLISH_APPROVED')) { throw 'Invalid approval type.' }
     $active = @{}
     foreach ($c in @($Comments | Sort-Object -Property created_at,id)) {
         $body = [string]$c.body
         if (!$body.StartsWith('OTM-RELEASE-APPROVAL'+[char]10) -and !$body.StartsWith('OTM-RELEASE-APPROVAL'+[char]13+[char]10)) { continue }
         $record = Read-StrictJson ($body.Substring($body.IndexOf([char]10)+1))
-        if ($record.repo -cne 'rmatsuoka-jpn/org-transition-maker' -or $record.issue -ne $Issue) { throw 'Approval scope mismatch.' }
-        if ($record.tag -cne $Tag -or $record.commit -cne $Commit -or $record.planBlob -cne $PlanBlob) { continue }
-        if ($c.id -le 0 -or $c.user.id -ne 235097729 -or !$c.created_at -or !$c.updated_at -or
+        if ($record.issue -ne $Issue) { throw 'Approval scope mismatch.' }
+        $oldPair=$record.repo -ceq 'rmatsuoka-jpn/org-transition-maker' -and $record.recordedBy -ceq 'rmatsuoka-jpn'
+        $newPair=$record.repo -ceq $identity.repo -and $record.recordedBy -ceq $identity.recordedBy
+        if(!$newPair -and !($legacy -and $oldPair)) { throw 'Approval identity mismatch.' }
+        if ($record.tag -cne $Tag -or $record.commit -cne $Commit -or $record.planBlob -cne $PlanBlob) {
+            if($oldPair) { throw 'Historical approval scope mismatch.' }
+            continue
+        }
+        if($legacy) {
+            if($record.type -ceq 'REVOKED') {
+                if(!$newPair -or $record.targetCommentId -notin @(7540166231L,7540770550L)) { throw 'Invalid historical approval revocation.' }
+            } else {
+                $expectedId=if($record.type -ceq 'PREPARE_APPROVED'){7540166231L}elseif($record.type -ceq 'PUBLISH_APPROVED'){7540770550L}else{0L}
+                $expectedTime=if($record.type -ceq 'PREPARE_APPROVED'){'2026-12-09T04:18:00Z'}else{'2026-12-09T04:52:42Z'}
+                if(!$oldPair -or !$expectedId -or $c.id -ne $expectedId -or ([DateTimeOffset]$c.created_at) -ne ([DateTimeOffset]$expectedTime) -or ($record.type -ceq 'PUBLISH_APPROVED' -and ($record.releaseId -ne $LegacyPublishedReleaseId -or $record.prepareCommentId -ne 7540166231L))) { throw 'Historical approval identity mismatch.' }
+            }
+        }
+        if ($c.id -le 0 -or [string]$c.user.id -cne $identity.ownerId -or !$c.created_at -or !$c.updated_at -or
             ([DateTimeOffset]$c.created_at) -ne ([DateTimeOffset]$c.updated_at) -or
-            $record.recordedBy -cne 'rmatsuoka-jpn' -or $record.approvalSource -cnotin @('administrator','ai-transcription') -or
+            $record.approvalSource -cnotin @('administrator','ai-transcription') -or
             [string]::IsNullOrWhiteSpace($record.approvalText) -or !$record.approvalTime -or
             ([DateTimeOffset]$record.approvalTime) -gt ([DateTimeOffset]$c.created_at)) { throw 'Invalid approval provenance.' }
         if ($record.type -ceq 'REVOKED') {
@@ -190,6 +219,7 @@ function Get-ReleaseApproval($Comments,[int]$Issue,[string]$Tag,[string]$Commit,
             $active[$key] = @{id=[long]$c.id;created=$c.created_at;record=$record}
         } else { throw 'Unknown approval record.' }
     }
+    if($legacy -and (!$active.ContainsKey('7540166231') -or !$active.ContainsKey('7540770550'))) { throw 'Historical approvals missing or revoked.' }
     $matching = @($active.Values | Where-Object { $_.record.type -ceq $Type })
     if ($matching.Count -ne 1) { throw 'Missing or ambiguous active approval.' }
     return $matching[0]

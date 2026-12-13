@@ -8,11 +8,11 @@ function Reject([scriptblock]$Action) {
     if(!$ok) { throw 'Expected CLI rejection.' }
 }
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('otm-flow-test-'+[guid]::NewGuid().ToString('N'))
-$envNames=@('GITHUB_REPOSITORY','GITHUB_EVENT_NAME','GITHUB_EVENT_PATH','GITHUB_REF','GITHUB_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_OUTPUT','GH_TOKEN')
+$envNames=@('GITHUB_REPOSITORY_ID','GITHUB_REPOSITORY_OWNER_ID','GITHUB_SERVER_URL','GITHUB_REPOSITORY','GITHUB_EVENT_NAME','GITHUB_EVENT_PATH','GITHUB_REF','GITHUB_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_OUTPUT','GH_TOKEN')
 $oldEnv=@{}
 foreach($k in $envNames){$oldEnv[$k]=[Environment]::GetEnvironmentVariable($k)}
 $global:otmFixture_realGit=(Get-Command git -CommandType Application | Select-Object -First 1).Source
-$global:otmFixture_stubRepo='rmatsuoka-jpn/org-transition-maker'
+$global:otmFixture_stubRepo='rma-mylab/org-transition-maker'
 try {
     $global:otmFixture_localRepo=Join-Path $fixture 'repo'
     New-Item -ItemType Directory -Path (Join-Path $global:otmFixture_localRepo 'docs/manual') -Force | Out-Null
@@ -34,7 +34,7 @@ try {
         $date=$Time.ToString('o')
         return @{id=$Id;user=@{id=235097729};created_at=$date;updated_at=$date;body=($Marker+[char]10+($Record | ConvertTo-Json -Depth 40 -Compress))}
     }
-    $rec=@{type='PREPARE_APPROVED';repo=$global:otmFixture_stubRepo;issue=999;tag='v2.0.2';commit=$global:otmFixture_sha;planBlob=$blob;approvalText='fixture';approvalSource='ai-transcription';recordedBy='rmatsuoka-jpn';approvalTime=$now.AddMinutes(-40).ToString('o');scope='prepare';immutableConfirmed=$true}
+    $rec=@{type='PREPARE_APPROVED';repo=$global:otmFixture_stubRepo;issue=999;tag='v2.0.2';commit=$global:otmFixture_sha;planBlob=$blob;approvalText='fixture';approvalSource='ai-transcription';recordedBy='rma-mylab';approvalTime=$now.AddMinutes(-40).ToString('o');scope='prepare';immutableConfirmed=$true}
     $prepare=NewComment $rec 1 ($now.AddMinutes(-30))
     $global:otmFixture_state=@{comments=@($prepare);release=$null;writes=0;bytes=@{};tag=$false;failedRun=$false;badDownload=$false;artifact=$null;zip=$null;remoteMain=$global:otmFixture_sha;pagesRun='101';downloadStatus='200';downloadExit=0;downloadException=$false;badZip=$false;badPages=$false;changeBody=$false;downloadCalls=0;redirects=0}
     $global:otmFixture_runs=@{
@@ -49,12 +49,24 @@ try {
             $global:LASTEXITCODE=0
             return
         }
+        # Only this fixture maps the fixed historical SHA to a local commit.
+        if($global:otmFixture_state.legacyRealSha){
+            $fixed=$global:otmFixture_sha
+            if($args -contains 'rev-parse' -and $args[-1] -ceq "$fixed^{commit}"){$global:LASTEXITCODE=0;return $fixed}
+            if($args -contains 'rev-parse' -and $args[-1] -ceq ($fixed+':docs/release-plan.json')){$global:LASTEXITCODE=0;return '8819fc53810dbcabe97236d7beabfa3559f11ff8'}
+            for($i=0;$i -lt $args.Count;$i++){
+                if($args[$i] -ceq $fixed -or ([string]$args[$i]).StartsWith($fixed+':')){
+                    $args[$i]=([string]$args[$i]).Replace($fixed,$global:otmFixture_state.legacyRealSha)
+                }
+            }
+        }
         & $global:otmFixture_realGit @args
         $global:LASTEXITCODE=$LASTEXITCODE
     }
     function gh {
         $global:LASTEXITCODE=0
-        if($args[0] -cne 'api') { throw 'Unexpected gh command.' }
+        if($args[0] -cne 'api' -or $args[1] -cne '--hostname' -or $args[2] -cne 'github.com') { throw 'Unexpected gh command or host.' }
+        $args=@($args[0])+@($args | Select-Object -Skip 3)
         if($args -contains '--method'){
             if($env:GH_TOKEN -cne 'fixture-draft-write'){throw 'Read token cannot mutate.'}
             if($args[2] -cne 'POST' -or $args[3] -cne "repos/$global:otmFixture_stubRepo/releases" -or $global:otmFixture_state.release) { throw 'Forbidden fixture mutation.' }
@@ -65,6 +77,10 @@ try {
             return (ConvertTo-Json -InputObject $global:otmFixture_state.release -Depth 40 -Compress)
         }
         $path=[string]$args[-1]
+        if($path -ceq "repos/$global:otmFixture_stubRepo"){
+            if($global:otmFixture_state.badRepository){return (ConvertTo-Json -Compress -InputObject @{full_name=$global:otmFixture_stubRepo;id=1480648368;owner=@{id=235097729}})}
+            return (ConvertTo-Json -Compress -InputObject @{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}})
+        }
         $prefix="repos/$global:otmFixture_stubRepo/"
         if(!$path.StartsWith($prefix)) { throw 'Unexpected fixture API.' }
         $path=$path.Substring($prefix.Length)
@@ -73,10 +89,20 @@ try {
         $data=switch -Regex ($path) {
             '^branches/main$' { @{commit=@{sha=$global:otmFixture_state.remoteMain}};break }
             '^issues/999$' { @{number=999};break }
+            '^issues/155$' { if(!$global:otmFixture_state.legacyRealSha){throw 'Unexpected historical issue.'};@{number=155};break }
+            '^issues/155/comments\?' {
+                if(!$global:otmFixture_state.legacyRealSha){throw 'Unexpected historical issue.'}
+                $global:otmFixture_state.commentReads++
+                $comments=if($global:otmFixture_state.commentReads -gt 1 -and $global:otmFixture_state.freshComments){$global:otmFixture_state.freshComments}else{$global:otmFixture_state.comments}
+                ,(,@($comments));break
+            }
             '^issues/999/comments\?' { ,(,@($global:otmFixture_state.comments));break }
             '^releases\?' { if($global:otmFixture_state.release){,(,@($global:otmFixture_state.release))}else{,(,@())};break }
             '^releases/42$' { if(!$global:otmFixture_state.release){throw 'Missing fixture release.'};$global:otmFixture_state.release;break }
             '^releases/42/assets\?' { ,(,@($global:otmFixture_state.release.assets));break }
+            '^releases/474676212$' { if(!$global:otmFixture_state.legacyRealSha){throw 'Unexpected historical release.'};$global:otmFixture_state.release;break }
+            '^releases/474676212/assets\?' { if(!$global:otmFixture_state.legacyRealSha){throw 'Unexpected historical release.'};,(,@($global:otmFixture_state.release.assets));break }
+            '^git/matching-refs/tags/v2\.1\.0$' { if(!$global:otmFixture_state.legacyRealSha){throw 'Unexpected historical tag.'};,@(@{ref='refs/tags/v2.1.0';object=@{type='commit';sha=$global:otmFixture_sha}});break }
             '^git/matching-refs/tags/v2\.0\.2$' { if($global:otmFixture_state.tag){,@(@{ref='refs/tags/v2.0.2';object=@{type='commit';sha=$global:otmFixture_sha}})}else{,@()};break }
             '^actions/workflows/(verify|pages)\.yml/runs\?' {
                 $id=if($Matches[1] -ceq 'verify'){'100'}else{$global:otmFixture_state.pagesRun}
@@ -96,7 +122,7 @@ try {
         $url=[string]$args[-1]
         if($args -contains '--request'){
             if($env:GH_TOKEN -cne 'fixture-draft-write'){throw 'Read token cannot upload.'}
-            if($args[[Array]::IndexOf($args,'--request')+1] -cne 'POST' -or $url -cnotmatch '^https://uploads\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/releases/42/assets\?name=(org-transition-maker\.html|manual\.pdf)$' -or !$global:otmFixture_state.release.draft){throw 'Forbidden fixture upload.'}
+            if($args[[Array]::IndexOf($args,'--request')+1] -cne 'POST' -or $url -cnotmatch '^https://uploads\.github\.com/repos/rma-mylab/org-transition-maker/releases/42/assets\?name=(org-transition-maker\.html|manual\.pdf)$' -or !$global:otmFixture_state.release.draft){throw 'Forbidden fixture upload.'}
             $name=$Matches[1]
             if($global:otmFixture_state.bytes.ContainsKey($name)){throw 'Duplicate fixture upload.'}
             $file=$args[[Array]::IndexOf($args,'--data-binary')+1].Substring(1)
@@ -109,18 +135,19 @@ try {
         }
         $global:otmFixture_state.downloadCalls++
         $headers=@(for($i=0;$i -lt $args.Count;$i++){if($args[$i] -ceq '--header'){$args[$i+1]}})
-        if($args[0] -cne '--disable' -or $args -cnotcontains '--location' -or $args -ccontains '--location-trusted' -or
+        if($args[0] -cne '--disable' -or $args -ccontains '--location' -or $args -ccontains '--location-trusted' -or
             $args[[Array]::IndexOf($args,'--proto')+1] -cne '=https' -or
             $args[[Array]::IndexOf($args,'--proto-redir')+1] -cne '=https' -or
-            $args[[Array]::IndexOf($args,'--write-out')+1] -cne '%{http_code}') { throw 'Unsafe download arguments.' }
+            $args[[Array]::IndexOf($args,'--write-out')+1] -cne '%{http_code}|%{url_effective}|%{redirect_url}') { throw 'Unsafe download arguments.' }
         $expectedAccept=if($url -cmatch '/actions/artifacts/[1-9][0-9]*/zip$'){'application/vnd.github+json'}elseif($url -cmatch '/releases/assets/[1-9][0-9]*$'){'application/octet-stream'}else{$null}
         if($expectedAccept) {
             if($headers.Count -ne 2 -or $headers -cnotcontains "Accept: $expectedAccept" -or $headers -cnotcontains "Authorization: Bearer $env:GH_TOKEN"){throw 'Incorrect download authentication or Accept.'}
         }elseif($headers.Count -ne 0){throw 'Unexpected public download authentication.'}
         $out=$args[[Array]::IndexOf($args,'--output')+1]
-        if($url -cmatch '^https://rmatsuoka-jpn\.github\.io/org-transition-maker/(org-transition-maker\.html)?$'){
+        if($url -cmatch '^https://rma-mylab\.github\.io/org-transition-maker/(org-transition-maker\.html)?$'){
+            if($global:otmFixture_state.pagesRedirect){return "302|$url|https://example.invalid/pages"}
             if($global:otmFixture_state.badPages){[IO.File]::WriteAllText($out,'bad pages')}else{[IO.File]::Copy((Join-Path $global:otmFixture_localRepo 'org-transition-maker.html'),$out)}
-        }elseif($url -cmatch '^https://api\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/releases/assets/([0-9]+)$'){
+        }elseif($url -cmatch '^https://api\.github\.com/repos/rma-mylab/org-transition-maker/releases/assets/([0-9]+)$'){
             $id=[long]$Matches[1]
             $a=@($global:otmFixture_state.release.assets | Where-Object {$_.id -eq $id})
             if($a.Count -ne 1){throw 'Missing fixture asset.'}
@@ -132,24 +159,29 @@ try {
                 if($global:otmFixture_state.downloadStatus -ceq '415'){
                     # ネットワークなしの実native stderr/exit経路。
                     $child=(Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
-                    & $child -NoProfile -Command '[Console]::Error.WriteLine("synthetic-secret https://example.invalid/?sig=synthetic-signature"); [Console]::Write("415"); exit 22'
+                    & $child -NoProfile -Command '[Console]::Error.WriteLine("synthetic-secret https://example.invalid/?sig=synthetic-signature"); [Console]::Write("415|https://api.github.com/repos/rma-mylab/org-transition-maker/actions/artifacts/600/zip|"); exit 22'
                     $global:LASTEXITCODE=$LASTEXITCODE
                     return
                 }
                 Write-Error 'synthetic-secret https://example.invalid/?sig=synthetic-signature' -ErrorAction Continue
                 $global:LASTEXITCODE=$global:otmFixture_state.downloadExit
-                return $global:otmFixture_state.downloadStatus
+                return "$($global:otmFixture_state.downloadStatus)|$url|"
             }
-            # 合成の中間302→最終200。curl自身が追従し最終statusだけを返す契約。
+            # Explicit redirect is inspected before the next request.
             $global:otmFixture_state.redirects++
+            if($global:otmFixture_state.oldRedirect){return "302|$url|https://api.github.com/repos/rmatsuoka-jpn/org-transition-maker/actions/artifacts/600/zip"}
+            return "302|$url|https://storage.example.invalid/fixture.zip?sig=synthetic"
+        }elseif($url -ceq 'https://storage.example.invalid/fixture.zip?sig=synthetic'){
             if($global:otmFixture_state.badZip){[IO.File]::WriteAllText($out,'corrupt archive')}else{[IO.File]::Copy($global:otmFixture_state.zip,$out)}
         }else{throw 'Unexpected fixture download.'}
         if($global:otmFixture_state.changeBody -and $url -cmatch '/releases/assets/[1-9][0-9]*$'){
             $global:otmFixture_state.release.body=$global:otmFixture_state.release.body.Replace("`r`n","`n")
         }
-        # curl follows an intermediate redirect internally and emits only final status.
-        return '200'
+        return "200|$url|"
     }
+    $env:GITHUB_REPOSITORY_ID='1480648367'
+    $env:GITHUB_REPOSITORY_OWNER_ID='235097729'
+    $env:GITHUB_SERVER_URL='https://github.com'
     $env:GITHUB_REPOSITORY=$global:otmFixture_stubRepo
     $env:GITHUB_EVENT_NAME='workflow_dispatch'
     $env:GITHUB_EVENT_PATH=Join-Path $fixture 'event.json'
@@ -158,7 +190,7 @@ try {
     $env:GITHUB_RUN_ID='500'
     $env:GITHUB_RUN_ATTEMPT='1'
     $env:GH_TOKEN='synthetic-token-no-network'
-    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value '{}'
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value (@{repository=@{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}}} | ConvertTo-Json -Depth 10)
     # ダウンロードの実関数だけを抽出。不正宛先はcurlに到達する前に拒否する。
     $tokens=$null;$parseErrors=$null
     $flowAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../scripts/release-flow.ps1'),[ref]$tokens,[ref]$parseErrors)
@@ -184,6 +216,7 @@ try {
     Write-Output 'DETAIL download purpose, URL, file and authentication rejection before curl'
     $entry=Join-Path $PSScriptRoot '../scripts/release.ps1'
     function Execute([string]$Stage,[string]$Mode,[long]$Id=0,[string]$Created='',[string]$Evidence=''){
+        if($global:otmFixture_state.legacyRealSha){$global:otmFixture_state.commentReads=0}
         $env:GH_TOKEN=if($Stage -cne 'Entry' -and $Mode -cin @('Prepare','VerifyDraft')){'fixture-draft-write'}else{'fixture-read'}
         $env:GITHUB_OUTPUT=Join-Path $fixture ([guid]::NewGuid().ToString('N')+'.out')
         if(!$Evidence){$Evidence=Join-Path $fixture ([guid]::NewGuid().ToString('N')+'-evidence')}
@@ -193,6 +226,22 @@ try {
     }
     Reject { & $entry -Mode Prepare -Version '2.0.2' }
     Reject { & $entry -AssetContract TwoFiles -Mode Prepare -Stage Entry -ExpectedZipSha256 ('a'*64) }
+    foreach($k in @('GITHUB_REPOSITORY_ID','GITHUB_REPOSITORY_OWNER_ID','GITHUB_SERVER_URL','GITHUB_REPOSITORY')){
+        $savedValue=[Environment]::GetEnvironmentVariable($k)
+        [Environment]::SetEnvironmentVariable($k,'invalid')
+        Reject { Execute Entry Prepare }
+        Reject { Execute Create Prepare }
+        [Environment]::SetEnvironmentVariable($k,$savedValue)
+    }
+    $global:otmFixture_state.badRepository=$true
+    Reject { Execute Entry Prepare }
+    Reject { Execute Create Prepare }
+    $global:otmFixture_state.badRepository=$false
+    $savedEvent=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value '{}'
+    Reject { Execute Entry Prepare }
+    Reject { Execute Create Prepare }
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value $savedEvent
     $env:GITHUB_REF='refs/heads/other'
     Reject { Execute Entry Prepare }
     Reject { Execute Create Prepare }
@@ -306,7 +355,7 @@ try {
     Reject { Execute Verify VerifyPublished 42 }
     $global:otmFixture_state.artifact.digest=$digest
     $env:GITHUB_EVENT_NAME='release';$env:GITHUB_REF='refs/tags/v2.0.2'
-    $event=@{action='published';repository=@{full_name=$global:otmFixture_stubRepo};release=@{id=42;tag_name='v2.0.2';draft=$false;prerelease=$false}}
+    $event=@{action='published';repository=@{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}};release=@{id=42;tag_name='v2.0.2';draft=$false;prerelease=$false}}
     Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value ($event | ConvertTo-Json -Depth 10)
     if('state=APPLICABLE' -cnotin @(Execute Entry VerifyPublished) -or 'state=VERIFIED_PUBLISHED' -cnotin @(Execute Verify VerifyPublished)){throw 'Automatic published verification failed.'}
     Reject { Execute Create Prepare }
@@ -336,6 +385,12 @@ try {
     $global:otmFixture_state.badPages=$true
     RejectPublished 'Pages content mismatch'
     $global:otmFixture_state.badPages=$false
+    $global:otmFixture_state.pagesRedirect=$true
+    RejectPublished 'Download failed or redirect forbidden'
+    $global:otmFixture_state.pagesRedirect=$false
+    $global:otmFixture_state.oldRedirect=$true
+    RejectPublished 'Download redirect destination forbidden'
+    $global:otmFixture_state.oldRedirect=$false
     $global:otmFixture_state.failedRun=$true
     RejectPublished
     $global:otmFixture_state.failedRun=$false
@@ -345,6 +400,76 @@ try {
     Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value ($event | ConvertTo-Json -Depth 10)
     if('state=NOT_APPLICABLE' -cnotin @(Execute Entry VerifyPublished)){throw 'Excluded release incorrectly classified.'}
     if($global:otmFixture_state.writes -ne 3){throw 'Published read-only path mutated.'}
+    # Historical fixed-scope test: real local bytes and archive, fixed API identities,
+    # no actual old Git objects, GitHub writes, or mutable production test switches.
+    $env:GITHUB_EVENT_NAME='workflow_dispatch';$env:GITHUB_REF='refs/heads/main';$env:GITHUB_SHA=$newMain
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value (@{repository=$event.repository} | ConvertTo-Json -Depth 10)
+    $oldPlan=$plan.Clone();$oldPlan.version='2.1.0';$oldPlan.managementIssue=155
+    Set-Content -LiteralPath (Join-Path $global:otmFixture_localRepo 'docs/release-plan.json') -Value ($oldPlan | ConvertTo-Json -Compress)
+    Set-Content -LiteralPath (Join-Path $global:otmFixture_localRepo 'org-transition-maker.html') -Value @('Version 2.1.0',"const APP_VERSION = '2.1.0';",'const SCHEMA_VERSION = 7;',"<meta content=""default-src 'none'; connect-src 'none'"">")
+    Set-Content -LiteralPath (Join-Path $global:otmFixture_localRepo 'CHANGELOG.md') -Value @('## v2.1.0','historical fixture change')
+    Invoke-ReleaseGit $global:otmFixture_localRepo @('add','.') | Out-Null
+    Invoke-ReleaseGit $global:otmFixture_localRepo @('commit','-qm','historical fixture') | Out-Null
+    $oldReal=(Invoke-ReleaseGit $global:otmFixture_localRepo @('rev-parse','HEAD') | Out-String).Trim()
+    Invoke-ReleaseGit $global:otmFixture_localRepo @('checkout','--detach',$newMain) | Out-Null
+    $global:otmFixture_state.legacyRealSha=$oldReal
+    $global:otmFixture_sha='27ff6883b11c71789db69725fc090cfe52f59363'
+    $oldBlob='8819fc53810dbcabe97236d7beabfa3559f11ff8'
+    $oldCandidate=New-TwoAssetCandidate $global:otmFixture_localRepo $global:otmFixture_sha $oldPlan $oldBlob (Join-Path $fixture 'historical-candidate')
+    $oldAssetList=@();$oldSnap=@{};$global:otmFixture_state.bytes=@{}
+    foreach($name in @('org-transition-maker.html','manual.pdf')){
+        $bytes=[IO.File]::ReadAllBytes((Join-Path $oldCandidate.directory $name))
+        $asset=@{id=(201+$oldAssetList.Count);name=$name;state='uploaded';size=$bytes.Length;digest=('sha256:'+$oldCandidate.hashes[$name])}
+        $oldAssetList+=@($asset);$oldSnap[$name]=@{id=$asset.id;size=$asset.size;digest=$asset.digest}
+        $global:otmFixture_state.bytes[$name]=$bytes
+    }
+    $global:otmFixture_state.release=@{id=474676212;tag_name='v2.1.0';target_commitish=$global:otmFixture_sha;name='v2.1.0';body=$oldCandidate.body;draft=$false;prerelease=$false;immutable=$true;assets=$oldAssetList;published_at='2026-12-09T04:56:23Z'}
+    foreach($id in @('100','101','500')){$global:otmFixture_runs[$id].head_sha=$global:otmFixture_sha}
+    $global:otmFixture_runs['500'].created_at='2026-12-09T04:20:00Z'
+    $global:otmFixture_runs['500'].updated_at='2026-12-09T04:30:00Z'
+    $oldManifest=@{repo='rmatsuoka-jpn/org-transition-maker';tag='v2.1.0';releaseId=474676212;commit=$global:otmFixture_sha;planBlob=$oldBlob;bodyHash=$oldCandidate.bodyHash;title='v2.1.0';hashes=$oldCandidate.hashes;blobs=$oldCandidate.blobs;assets=$oldSnap;prepareCommentId=7540166231;runId=500;runAttempt=1;verify=@{id=100;attempt=1};pages=@{sha=$global:otmFixture_sha;runId=101;runAttempt=1;indexHash=$oldCandidate.hashes['org-transition-maker.html'];htmlHash=$oldCandidate.hashes['org-transition-maker.html']}}
+    $oldManifest | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath (Join-Path $oldCandidate.directory 'manifest.json')
+    $global:otmFixture_state.zip=Join-Path $fixture 'historical-approved.zip'
+    Compress-Archive -Path (Join-Path $oldCandidate.directory '*') -DestinationPath $global:otmFixture_state.zip
+    $oldDigest='sha256:'+(Get-FileHash -LiteralPath $global:otmFixture_state.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $futureExpiry=([DateTimeOffset]::UtcNow.AddDays(2)).ToString('o')
+    $global:otmFixture_state.artifact=@{id=600;digest=$oldDigest;workflow_run=@{id=500;head_sha=$global:otmFixture_sha};expired=$false;expires_at=$futureExpiry}
+    $oldRec=@{type='PREPARE_APPROVED';repo='rmatsuoka-jpn/org-transition-maker';issue=155;tag='v2.1.0';commit=$global:otmFixture_sha;planBlob=$oldBlob;approvalText='historical fixture';approvalSource='ai-transcription';recordedBy='rmatsuoka-jpn';approvalTime='2026-12-09T04:17:00Z';scope='prepare';immutableConfirmed=$true}
+    $oldPrepare=NewComment $oldRec 7540166231 ([DateTimeOffset]'2026-12-09T04:18:00Z')
+    $oldAudit=NewComment @{result='A';commit=$global:otmFixture_sha;releaseId=474676212;runId=500;runAttempt=1;artifactId=600;artifactDigest=$oldDigest} 7540669987 ([DateTimeOffset]'2026-12-09T04:46:50Z') 'OTM-RELEASE-AUDIT'
+    $oldPublish=$oldRec.Clone();$oldPublish.type='PUBLISH_APPROVED';$oldPublish.scope='publish';$oldPublish.approvalTime='2026-12-09T04:52:16Z'
+    $oldPublish.releaseId=474676212;$oldPublish.prepareCommentId=7540166231;$oldPublish.runId=500;$oldPublish.runAttempt=1;$oldPublish.artifactId=600;$oldPublish.artifactDigest=$oldDigest;$oldPublish.artifactExpiresAt=$futureExpiry;$oldPublish.auditCommentId=7540669987;$oldPublish.manifest=$oldManifest
+    $oldPublishedAt=[DateTimeOffset]'2026-12-09T04:52:42Z'
+    $oldComments=@($oldPrepare,$oldAudit,(NewComment $oldPublish 7540770550 $oldPublishedAt))
+    $global:otmFixture_state.comments=$oldComments
+    $beforeWrites=$global:otmFixture_state.writes
+    $beforeRedirects=$global:otmFixture_state.redirects
+    $historicalEvidence=Join-Path $fixture 'historical-evidence'
+    if('state=APPLICABLE' -cnotin @(Execute Entry VerifyPublished 474676212) -or 'state=VERIFIED_PUBLISHED' -cnotin @(Execute Verify VerifyPublished 474676212 '' $historicalEvidence)){throw 'Historical read-only verification failed.'}
+    if($global:otmFixture_state.redirects -ne ($beforeRedirects+1)){throw 'Historical unexpired ZIP was not downloaded.'}
+    $oldProof=Get-Content -LiteralPath (Join-Path $historicalEvidence 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+    if($oldProof.repo -cne 'rma-mylab/org-transition-maker' -or $oldProof.commit -cne $global:otmFixture_sha -or $oldProof.pages.sha -cne $newMain){throw 'Historical/current proof mismatch.'}
+    $badOldManifest=$oldManifest.Clone();$badOldManifest.repo='rma-mylab/org-transition-maker'
+    $wrongOld=$oldPublish.Clone();$wrongOld.manifest=$badOldManifest
+    $global:otmFixture_state.comments=@($oldPrepare,$oldAudit,(NewComment $wrongOld 7540770550 $oldPublishedAt))
+    Reject { Execute Verify VerifyPublished 474676212 }
+    $global:otmFixture_state.comments=$oldComments
+    $global:otmFixture_state.release.immutable=$false
+    Reject { Execute Entry VerifyPublished 474676212 }
+    $global:otmFixture_state.release.immutable=$true
+    Reject { Execute Entry VerifyDraft 474676212 }
+    Reject { Execute Create Prepare }
+    $cancelOld=$oldPublish.Clone();$cancelOld.repo='rma-mylab/org-transition-maker';$cancelOld.recordedBy='rma-mylab';$cancelOld.type='REVOKED';$cancelOld.targetCommentId=7540770550
+    $global:otmFixture_state.freshComments=@($oldComments)+@((NewComment $cancelOld 7540770551 ([DateTimeOffset]'2026-12-10T00:00:00Z')))
+    Reject { Execute Verify VerifyPublished 474676212 }
+    $global:otmFixture_state.freshComments=$null
+    $expired=$oldPublish.Clone();$expired.artifactExpiresAt='2026-12-10T00:00:00Z'
+    $global:otmFixture_state.comments=@($oldPrepare,$oldAudit,(NewComment $expired 7540770550 $oldPublishedAt))
+    $beforeRedirects=$global:otmFixture_state.redirects
+    $global:otmFixture_state.artifact=$null
+    if('state=VERIFIED_PUBLISHED' -cnotin @(Execute Verify VerifyPublished 474676212)){throw 'Historical expired verification failed.'}
+    if($global:otmFixture_state.redirects -ne $beforeRedirects -or $global:otmFixture_state.writes -ne $beforeWrites){throw 'Historical expired path retrieved ZIP or wrote remote data.'}
+    Write-Output 'DETAIL fixed historical scope, Entry/Verify, real fixture ZIP, expired and fresh revocation, zero writes'
     Write-Output 'PASS CLI published event and manual verification, approved artifact, immutable and excluded release checks'
 } catch {
     Write-Host $_.ScriptStackTrace

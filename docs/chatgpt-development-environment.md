@@ -9,7 +9,7 @@ v2.0.0の全10段階の機能PR完了時のmain `b724cc953c89bdb8660a27e3a8ba226
 ## 方針
 原則としてChatGPTが設計、実装、検証、修正、PR作成、セルフレビューを一貫して担当する。GitHubプラグインを使用し、直接のgit/npm通信が使えなくてもActionsで代替する。Codexへのコード作成・修正の委託は例外とし、技術的制約、Windows固有環境、明確な効率上の利点等に基づきChatGPTが判断する。理由・範囲・完了条件を示し、ChatGPTが成果物をレビューする。Codexによる実画面検証はChatGPTが必要性を提案し、管理者が実施可否を判断する。一律のPR完了条件とはしない。個別承認済みの完了条件は維持する。レビュー・実機再確認はAGENTS.mdの変更リスク分類とTESTING.mdに従い、変更に直接必要な実機項目を管理者と判断する。正式配布前の必要な確認はRELEASE.mdに従う。CI成功は実機の全項目成功ではない。
 
-参照：[offline-qr-transfer 開発環境の実測記録](https://github.com/rmatsuoka-jpn/offline-qr-transfer/blob/main/docs/chatgpt-development-environment.md)。アプリ本体へのnpm依存・ビルド・分割は導入しない。CIのみPlaywright CoreとOS日本語フォントを使用する。
+参照：[offline-qr-transfer 開発環境の実測記録](https://github.com/rma-mylab/offline-qr-transfer/blob/main/docs/chatgpt-development-environment.md)。アプリ本体へのnpm依存・ビルド・分割は導入しない。CIのみPlaywright CoreとOS日本語フォントを使用する。
 
 ## Codexによる実画面検証（2026-12-06 管理者承認）
 
@@ -35,7 +35,7 @@ v2.0.0の全10段階の機能PR完了時のmain `b724cc953c89bdb8660a27e3a8ba226
 
 ## 開発・配布経路の保護（#96）
 
-参考：[セキュリティ開発ガイド](https://github.com/rmatsuoka-jpn/only-CGPT-manual/blob/main/docs/security-guide.md)。この公開リポジトリはmainへの変更をPR経由とし、管理者が最終HEADの検証結果を確認してマージする。Rulesetsはmainのみを対象とし、削除・非fast-forward更新を禁止、PR必須（必要承認数0、バイパスなし）を基本案とする。文書だけのPRではverifyが省略されるため必須ステータスチェックにはしない。設定の実施と確認は管理者が行い、適用結果をPRに記録する。
+参考：[セキュリティ開発ガイド](https://github.com/rma-mylab/only-CGPT-manual/blob/main/docs/security-guide.md)。この公開リポジトリはmainへの変更をPR経由とし、管理者が最終HEADの検証結果を確認してマージする。Rulesetsはmainのみを対象とし、削除・非fast-forward更新を禁止、PR必須（必要承認数0、バイパスなし）を基本案とする。文書だけのPRではverifyが省略されるため必須ステータスチェックにはしない。設定の実施と確認は管理者が行い、適用結果をPRに記録する。
 
 - workflowの直接の `uses:` は公式Actionリポジトリで確認した完全なコミットSHAに固定する。更新時も公式タグ・コミットを照合し、既存CIまたはPagesの動作を確認する。Action内部の依存まで完全に固定されることを意味しない。
 - 検証CIはcontents: read、checkoutの認証情報を残さない。Pages公開はmainのみで、既存の公開権限を維持する。CI専用のnpm依存は既存verify内の `npm audit --prefix tests/browser --audit-level=high` で検査し、high以上や検査失敗を見逃さない。専用の新規workflowは設けない。アプリ本体に依存や通信を追加しない。
@@ -44,7 +44,7 @@ v2.0.0の全10段階の機能PR完了時のmain `b724cc953c89bdb8660a27e3a8ba226
 
 ## アプリのセキュリティ検証範囲（#97）
 
-[セキュリティ開発ガイド](https://github.com/rmatsuoka-jpn/only-CGPT-manual/blob/main/docs/security-guide.md)を参考に、単一HTML・閉域・認証なしの構成では、外部入力の妥当性、表示・出力時の安全性、作業データ・履歴の保護、自動保存・消去の成否、外部通信・CSPを重点とする。通常の実装・レビュー・既存CIに組み込み、変更のリスクに応じて検証範囲を見直す。専用CIや一律の全面監査は設けない。v1.0.x当時は正式配布済みスキーマ6の互換性を確認した。v2.0.0では本体の旧形式拒否、スキーマ7の往復、旧自動保存保護、独立変換HTMLを確認する。実務データを試験に使用しない。
+[セキュリティ開発ガイド](https://github.com/rma-mylab/only-CGPT-manual/blob/main/docs/security-guide.md)を参考に、単一HTML・閉域・認証なしの構成では、外部入力の妥当性、表示・出力時の安全性、作業データ・履歴の保護、自動保存・消去の成否、外部通信・CSPを重点とする。通常の実装・レビュー・既存CIに組み込み、変更のリスクに応じて検証範囲を見直す。専用CIや一律の全面監査は設けない。v1.0.x当時は正式配布済みスキーマ6の互換性を確認した。v2.0.0では本体の旧形式拒否、スキーマ7の往復、旧自動保存保護、独立変換HTMLを確認する。実務データを試験に使用しない。
 
 入力上限はJSON 32 MiB、テキスト約800万UTF-16文字・約2万行、組織・業務・詳細・リンク・付箋合計10万件、個別文字列16,384 UTF-16文字とする。既存の数百行規模の確認データより十分余裕を持たせた異常入力対策であり、上限付近の描画性能を保証するものではない。正常データの実測に応じて見直す。CSVの表計算向けセル処理は共通化し、#88の可逆な再取り込み形式とは別途設計する。引用符内の改行は従来どおり複数行の入力として扱い、正常な行のみの取り込みには明示確認を設ける。v1.0.0で保持される削除済み組織のコピー元IDは互換性のため許容するが、リンク・付箋の参照は検証する。
 
@@ -58,6 +58,8 @@ BROWSER_BIN="$(command -v google-chrome || command -v chromium)" node tests/brow
 テスト専用のpackage.json・lockfileはtests/browser内に限定。初期lockは参照リポジトリでnpmが生成したPlaywright Core 1.56.1（依存なし）のエントリをそのまま転用し、npm ciで照合。更新時はnpmでlockを再生成し、ハッシュを推測しない。アプリのビルドは不要。
 
 ## CI証跡・軽量開発版（#145）
+
+#164以降の新規 `verification-summary.json` はschemaVersion=1を維持し、metadataのrepositoryId（1480648367）、ownerId（235097729）、serverUrl（https://github.com）、現行repo・イベント・PR番号・HEAD/run/attemptの一致が必須。旧summaryは歴史的資料として保存し、新規candidate判定には使用しない。
 - Actionsの最終run completed/success、実HEAD、run ID・attempt、Job Summaryの両artifact IDを照合する。途中Summary・残存ZIP・報告生成成功だけでは合格ではない。欠落・未実施・キャンセルは非合格/未確認。
 - 詳細 verification-HEAD-runID-attempt は従来の全証跡と集計JSONを保持。軽量 development-pr-番号-HEAD-runID-attempt（PR以外はevent名）はHTML・架空JSON・集計・SHA256SUMS.txt・案内のみ。PRの最終記録から軽量artifactを取得しZIP展開後、ハッシュを照合してHTMLを開く。正式配布とは別。ログイン・権限・14日保持期限は残る。
 - 再実行は別attempt・別ID。古い証跡を上書きせず、期限切れ時は再実行を別証跡として扱う。詳細・元ログ・独立監査は省略しない。件数は関数テストと成功グループを区別する。既存のPASS集計契約を保ち、追加の診断はDETAIL等で区別する（#157の実績）。

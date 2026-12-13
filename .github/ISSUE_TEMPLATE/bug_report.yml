@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         このリポジトリは公開されています。**実在の組織名・職員名・内部資料は書かないでください。**
-        書き方は [イシューの運用ルール](https://github.com/rmatsuoka-jpn/org-transition-maker/blob/main/docs/ISSUE_RULES.md) を参照してください。
+        書き方は [イシューの運用ルール](https://github.com/rma-mylab/org-transition-maker/blob/main/docs/ISSUE_RULES.md) を参照してください。
   - type: textarea
     id: summary
     attributes:
