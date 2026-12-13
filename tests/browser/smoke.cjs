@@ -3124,6 +3124,8 @@ async function main() {
     // #160 実画面上の遷移線クリック・スクロール・パン・切替と出力分離。
     {
       await page.setViewportSize({width:1100,height:720});
+      if(await page.locator('#newProjectDlg[open]').count())await click('#projectCancel');
+      await page.evaluate(()=>{setUiSize('medium',false);closeMenus();});
       const ids=await page.evaluate(()=>{
         const s=defaultState(),a=mkNode(2,'架空現行部'),b=mkNode(2,'架空改正後部'),
           c=mkNode(3,'架空現行課'),d=mkNode(3,'架空改正後課'),t=mkNode(4,'架空現行係'),u=mkNode(4,'架空改正後係');
@@ -3137,20 +3139,34 @@ async function main() {
         return s.links.map(l=>l.id);
       });
       const fingerprint=()=>page.evaluate(()=>JSON.stringify([state,undoStack,redoStack,lastSnap,localStorage.getItem(STORE_KEY),buildSvg('export').svg]));
-      const point=async id=>page.evaluate(id=>{
-        const w=$('#canvasWrap'),r=w.getBoundingClientRect(),paths=[...document.querySelectorAll('#diagram .linkhit')].filter(e=>e.dataset.id===id);
-        for(const p of paths)for(const fraction of [.48,.35,.65,.2,.8,.1,.9]){
-          const pos=p.getPointAtLength(p.getTotalLength()*fraction),q=pos.matrixTransform(p.getScreenCTM());
-          w.scrollLeft+=q.x-(r.left+w.clientWidth/2);w.scrollTop+=q.y-(r.top+w.clientHeight/2);
-          const f=pos.matrixTransform(p.getScreenCTM()),hit=document.elementFromPoint(f.x,f.y)?.closest('[data-kind="link"]');
-          if(hit?.dataset.id===id&&f.x>r.left+10&&f.x<r.left+w.clientWidth-10&&f.y>r.top+10&&f.y<r.top+w.clientHeight-10)return {x:f.x,y:f.y};
-        }
-        return null;
-      },id);
+      // 交差箇所だけでなく各パス全体を探索する。スクロール後は次の描画を待ち、
+      // 実際の画面上で対象リンクに当たる座標だけを採用する（直接イベント発火は禁止）。
+      const point=async id=>{
+        const result=await page.evaluate(async id=>{
+          const w=$('#canvasWrap'),paths=[...document.querySelectorAll('#diagram .linkhit')].filter(e=>e.dataset.id===id);
+          const seen=new Map();
+          for(const p of paths){
+            const length=p.getTotalLength();
+            for(const fraction of [.48,.25,.75,...Array.from({length:39},(_,i)=>(i+1)/40)]){
+              const r=w.getBoundingClientRect(),pos=p.getPointAtLength(length*fraction),q=pos.matrixTransform(p.getScreenCTM());
+              w.scrollLeft+=q.x-(r.left+w.clientLeft+w.clientWidth/2);
+              w.scrollTop+=q.y-(r.top+w.clientTop+w.clientHeight/2);
+              await new Promise(requestAnimationFrame);
+              const f=pos.matrixTransform(p.getScreenCTM()),target=document.elementFromPoint(f.x,f.y),hit=target?.closest('[data-kind="link"]');
+              const key=hit?.dataset.id===id?'対象':hit?'別の線':target?.id||target?.tagName||'画面外';
+              seen.set(key,(seen.get(key)||0)+1);
+              if(hit?.dataset.id===id&&f.x>r.left+w.clientLeft+10&&f.x<r.left+w.clientLeft+w.clientWidth-10&&f.y>r.top+w.clientTop+10&&f.y<r.top+w.clientTop+w.clientHeight-10)return {point:{x:f.x,y:f.y}};
+            }
+          }
+          return {point:null,paths:paths.length,visibleLinks:diagramInteraction?.links.length,targets:[...seen],scroll:[w.scrollLeft,w.scrollTop,w.scrollWidth,w.scrollHeight],viewport:[w.clientWidth,w.clientHeight],dialogs:[...document.querySelectorAll('dialog[open]')].map(e=>e.id)};
+        },id);
+        assert(result.point,'#160 実クリック位置取得: '+JSON.stringify(result));
+        return result.point;
+      };
       const fixed=async id=>{
         const actual=await page.evaluate(id=>({
           ids:ui.fixedConnection?.ids||[],selected:ui.selected?.id||null,
-          shown:[...document.querySelectorAll('#diagram [data-rel-kind="arrow"]')].filter(e=>JSON.parse(e.dataset.relLinks).includes(id)).every(e=>!e.classList.contains('rel-dim')),
+          shown:(()=>{const arrows=[...document.querySelectorAll('#diagram [data-rel-kind="arrow"]')].filter(e=>JSON.parse(e.dataset.relLinks).includes(id));return arrows.length>0&&arrows.every(e=>!e.classList.contains('rel-dim'));})(),
           others:[...document.querySelectorAll('#diagram [data-rel-kind="arrow"]')].some(e=>!JSON.parse(e.dataset.relLinks).includes(id)&&e.classList.contains('rel-dim'))
         }),id);
         assert.deepEqual(actual.ids,[id]);assert(actual.shown&&actual.others);
