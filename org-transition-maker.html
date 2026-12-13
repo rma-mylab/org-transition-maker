@@ -1316,7 +1316,7 @@ let state = null;
 let undoStack = [], redoStack = [], lastSnap = '';
 let dirty = false;
 let tutorial=null, tutorialTargets=[], welcomeDialog=false, projectReturnFocus=null, tutorialJumpIndex=0, tutorialMarkerFrame=0, tutorialPulseStart=null;
-const ui = { mode: 'edit', selected: null, multi: [], anchor: null, linkMode: false, linkSource: null, pendingTarget: null, zoom: 1, focusTask: null, foldedDepts:new Set(), cursor: { leak: -1, orphan: -1 }, autosave: true };
+const ui = { mode: 'edit', selected: null, fixedConnection: null, multi: [], anchor: null, linkMode: false, linkSource: null, pendingTarget: null, zoom: 1, focusTask: null, foldedDepts:new Set(), cursor: { leak: -1, orphan: -1 }, autosave: true };
 
 function cleanNoteText(v){return typeof v==='string'?v.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,''):'';}
 function pruneNotes(s=state){const I=buildIndex(s);s.notes=(s.notes||[]).filter(n=>I.has(n.targetId));}
@@ -1340,7 +1340,7 @@ function noteLabel(info){
 function setState(s, { resetHistory = true } = {}){
   endTutorial();
   finishInlineName(false); closeSearch(false); resetPan();
-  state = s; ui.foldedDepts.clear(); pruneNotes(); ui.selected = null; ui.multi = []; ui.anchor = null; ui.linkMode = false; ui.linkSource = null; ui.pendingTarget = null;
+  state = s; ui.foldedDepts.clear(); pruneNotes(); ui.fixedConnection = null; ui.selected = null; ui.multi = []; ui.anchor = null; ui.linkMode = false; ui.linkSource = null; ui.pendingTarget = null;
   if (resetHistory){ undoStack = []; redoStack = []; }
   lastSnap = JSON.stringify(state);
 }
@@ -1375,14 +1375,14 @@ function commit(opts = {}){
 function undo(){
   finishInlineName(false);
   if (!undoStack.length) return;
-  redoStack.push(JSON.stringify(state)); state = JSON.parse(undoStack.pop()); lastSnap = JSON.stringify(state);
+  ui.fixedConnection=null; redoStack.push(JSON.stringify(state)); state = JSON.parse(undoStack.pop()); lastSnap = JSON.stringify(state);
   ui.linkMode=false;ui.linkSource=null;ui.pendingTarget=null;
   clearHiddenLayerSelection(); validateSelection(); persist(); renderAll();
 }
 function redo(){
   finishInlineName(false);
   if (!redoStack.length) return;
-  undoStack.push(JSON.stringify(state)); state = JSON.parse(redoStack.pop()); lastSnap = JSON.stringify(state);
+  ui.fixedConnection=null; undoStack.push(JSON.stringify(state)); state = JSON.parse(redoStack.pop()); lastSnap = JSON.stringify(state);
   ui.linkMode=false;ui.linkSource=null;ui.pendingTarget=null;
   clearHiddenLayerSelection(); validateSelection(); persist(); renderAll();
 }
@@ -4094,7 +4094,34 @@ function arrowHoverLinks(v,arrow,event){
   const m=matrix.inverse(),x=m.a*event.clientX+m.c*event.clientY+m.e,y=m.b*event.clientX+m.d*event.clientY+m.f;
   return Number.isFinite(x)&&Number.isFinite(y)?nearestArrowLinks(v.arrowShapes,x,y,fallback):fallback;
 }
-// 図のDOMが置き換わるたびに索引・ホバー状態を破棄する。保存や履歴とは独立。
+// 図のDOMが置き換わるたびに索引・ホバー状態を破棄する。固定状態は保存や履歴とは独立。
+// 代表IDだけでは集約の変化を見落とすため、表示端点と元リンク集合も照合する。
+function connectionGroupKey(l){
+  return JSON.stringify([l.id,l.fromId,l.toId,l.fromKind,l.toKind,l.relation,[...l.members].sort()]);
+}
+function fixedConnectionGroups(links,ids){
+  const byId=new Map(links.map(l=>[l.id,l]));
+  const groups=[...new Set(ids)].map(id=>byId.get(id));
+  return groups.length&&groups.every(l=>l&&!l.placement)?groups.map(connectionGroupKey).sort():null;
+}
+function pinConnection(arrow){
+  if(!arrow||!diagramInteraction||ui.linkMode||ui.search)return false;
+  const ids=JSON.parse(arrow.dataset.relLinks),keys=fixedConnectionGroups(diagramInteraction.links,ids);
+  if(!keys)return false;
+  ui.fixedConnection={ids,keys,mode:ui.mode,selected:ui.selected};
+  return true;
+}
+function validateFixedConnection(links){
+  const fixed=ui.fixedConnection;
+  if(!fixed)return;
+  const keys=fixedConnectionGroups(links,fixed.ids);
+  if(ui.linkMode||ui.search||ui.mode!==fixed.mode||ui.selected!==fixed.selected||
+    !keys||JSON.stringify(keys)!==JSON.stringify(fixed.keys))ui.fixedConnection=null;
+}
+function clearFixedConnection(){
+  if(!ui.fixedConnection)return;
+  ui.fixedConnection=null;updateDiagramInteraction(null);
+}
 let diagramInteraction=null;
 function bindDiagramInteraction(el,layout){
   const index=buildConnectionIndex(buildIndex(),layout.interactionLinks||[],layout.anchors);
@@ -4102,13 +4129,15 @@ function bindDiagramInteraction(el,layout){
     el,kind:el.dataset.relKind,id:el.dataset.relId,links:JSON.parse(el.dataset.relLinks||'[]')
   }));
   diagramInteraction={index,links:layout.interactionLinks||[],key:null,root:el,groups,arrowShapes:collectArrowHoverShapes(groups),buttons:[...el.querySelectorAll('[data-add-owner]')]};
+  validateFixedConnection(diagramInteraction.links);
+  if(ui.fixedConnection)updateDiagramInteraction(null);
 }
 function updateDiagramInteraction(target,event){
   const v=diagramInteraction;if(!v||objectDrag?.active)return;
   const hit=target?.closest('[data-kind]'),arrow=target?.closest('[data-rel-links]'),button=target?.closest('[data-add-owner]');
   const id=hit?.dataset.id,kind=hit?.dataset.kind;
   const owner=button?.dataset.addOwner||(['task','taskbox'].includes(kind)?v.index.owners.get(id):null);
-  const ids=ui.linkMode||panDrag||objectDrag||ui.search?.ids.length?[]:arrow?arrowHoverLinks(v,arrow,event):(['task','taskbox','node'].includes(kind)||button)?[...(v.index.byTarget.get(button?owner:id)||[])]:[];
+  const ids=ui.linkMode||objectDrag||ui.search?.ids.length?[]:ui.fixedConnection?ui.fixedConnection.ids:panDrag?[]:arrow?arrowHoverLinks(v,arrow,event):(['task','taskbox','node'].includes(kind)||button)?[...(v.index.byTarget.get(button?owner:id)||[])]:[];
   const key=JSON.stringify([owner,ids,ui.linkMode]);if(key===v.key)return;v.key=key;
   const focus=connectionFocus(v.index,ids);
   for(const g of v.groups)g.el.classList.toggle('rel-dim',!relationIsFocused(focus,g.kind,g.id,g.links));
@@ -4494,12 +4523,12 @@ function panelHome(){
         guideNote('残存コピー確認のEscは、新しい所属移管では中止、従来の係・課移管では保持して確定。Ctrl+Zで復元。')),
       guideTopic('空の組織をつなぐ',h('p',null,'未登録の現行組織を右クリックし、［組織自体をつなぐ…］から改正後側の空の組織を選択。')),
       guideTopic('チェック結果',h('p',null,'業務・空組織の引き継ぎ漏れや出所不明を選ぶと対象へ移動。')),
-      guideTopic('矢印',h('p',null,'部内は実線、他部は破線、係単位は括弧。矢印を選ぶと［リンクを解除］できます。')),
+      guideTopic('矢印',h('p',null,'部内は実線、他部は破線、係は括弧。クリックで強調固定・［リンクを解除］。')),
       guideMore('transfer-detail','移管できないとき',h('p',null,'曖昧な対応、廃止組織、局全体の一括移管、改正後→現行は中止。必要な場合は業務を個別につないでください。'))),
     guideSec('display','画面操作・表示',
       guideList('拡大・縮小：Ctrl＋ホイール。',
-        '画面移動：余白をドラッグ。',
-        '図内検索：Ctrl+F。対象を指すと移管先を強調。',
+        '画面移動：余白をドラッグ。強調固定は空白クリック・Escで解除。',
+        '図内検索：Ctrl+F。指すと移管先を強調。',
         '［表示設定］：行揃え、6レイヤー、部の表示。その他は用途別。',
         '部を右クリック→［部を折りたたむ］。'),
       guideNote('絞り込み・詳細表示は出力にも反映します。一時的な折りたたみ・検索は反映しません。'),
@@ -6001,7 +6030,7 @@ $('#canvasWrap').addEventListener('pointermove',e=>{
   const d=objectDrag;
   if(!d.active){
     if(!dragThreshold(d,e))return;
-    closeCtx();lastNameClick=null;updateDiagramInteraction(null);d.active=true;suppressPanClick=true;
+    closeCtx();lastNameClick=null;ui.fixedConnection=null;updateDiagramInteraction(null);d.active=true;suppressPanClick=true;
     w.setPointerCapture?.(d.id);w.classList.add('dragging');markDropTargets(d);
   }
   e.preventDefault();highlightDrop(d,e);
@@ -6156,7 +6185,7 @@ function revealSearchResult(){
 function openSearch(){
   if(ui.linkMode)return;
   if(panDrag||objectDrag)resetPan();
-  closeMenus();closeCtx();
+  closeMenus();closeCtx();clearFixedConnection();
   if(!ui.search){const w=$('#canvasWrap');ui.search={query:'',ids:[],index:-1,left:w.scrollLeft,top:w.scrollTop};$('#searchQuery').value='';$('#searchBar').hidden=false;refreshSearch();}
   $('#btnOptimizeOrder').disabled=true;
   $('#searchQuery').focus();$('#searchQuery').select();
@@ -6193,11 +6222,32 @@ $('#searchClose').onclick=()=>closeSearch();
 $('#canvasWrap').addEventListener('click', e => {
   if(suppressPanClick){suppressDragDoubleClick=true;e.preventDefault?.();return;}
   if(e.detail===1)suppressDragDoubleClick=false;
-  if (ui.mode !== 'edit') return;
+  // ネイティブスクロールバーの操作は選択解除ではない。
+  const w=$('#canvasWrap');
+  if(e.target===w&&w.getBoundingClientRect&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
+    const r=w.getBoundingClientRect();
+    if(e.clientX>=r.left+w.clientLeft+w.clientWidth||e.clientY>=r.top+w.clientTop+w.clientHeight)return;
+  }
+  const arrow=e.target.closest('[data-rel-links]');
+  if (ui.mode !== 'edit'){
+    clearFixedConnection();
+    if(pinConnection(arrow))updateDiagramInteraction(null);
+    return;
+  }
   closeCtx();
   const mod = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
   const t = e.target.closest('[data-kind]');
-  if (!t){ if (!ui.linkMode && (ui.selected || ui.multi.length)){ ui.selected = null; ui.multi = []; renderAll(); } return; }
+  clearFixedConnection();
+  if (!t){
+    if(!ui.linkMode){
+      const hadSelection=!!(ui.selected||ui.multi.length);
+      ui.selected=null;ui.multi=[];
+      const pinned=pinConnection(arrow);
+      if(hadSelection)renderAll();
+      else if(pinned)updateDiagramInteraction(null);
+    }
+    return;
+  }
   const kind = t.dataset.kind, id = t.dataset.id;
   // 再描画でSVG要素が交換されても、同じ項目への連続クリックを認識する。
   if(!ui.linkMode&&!mod.ctrl&&!mod.shift&&['node','task'].includes(kind)&&e.detail){
@@ -6222,6 +6272,7 @@ $('#canvasWrap').addEventListener('click', e => {
   ui.multi = [];
   if (kind === 'taskbox') ui.selected = { kind: 'node', id };
   else ui.selected = { kind, id };
+  if(kind==='link')pinConnection(arrow);
   renderAll();
 });
 function selectAndReveal(kind, id, openPanel=false){
@@ -7587,7 +7638,7 @@ function applyLoadedData(next,resetHistory,clearSelection=true){
   const prior={state,undo:[...undoStack],redo:[...redoStack],lastSnap,dirty};
   try{
     if(resetHistory){setState(next);renderAll();dirty=false;}
-    else{state=next;if(clearSelection)ui.selected=null;if(!commit({persist:false}))throw Error('確定できませんでした');}
+    else{state=next;ui.fixedConnection=null;if(clearSelection)ui.selected=null;if(!commit({persist:false}))throw Error('確定できませんでした');}
   }catch(e){
     state=prior.state;undoStack=prior.undo;redoStack=prior.redo;lastSnap=prior.lastSnap;dirty=prior.dirty;
     try{validateSelection();renderAll();}catch(err){}
@@ -8217,7 +8268,10 @@ document.addEventListener('keydown', e => {
     if(ui.search){e.preventDefault();closeSearch();return;}
     if(panDrag||spacePan){resetPan();return;}
     if(tutorial&&e.target.closest?.('#tutorial')){endTutorial(true);return;}
-    if (!inField && (ui.selected || ui.multi.length)){ ui.selected = null; ui.multi = []; renderAll(); }
+    if (!inField){
+      clearFixedConnection();
+      if(ui.selected||ui.multi.length){ui.selected=null;ui.multi=[];renderAll();}
+    }
     return;
   }
   if (inField) return;

@@ -1086,6 +1086,7 @@ async function main() {
       assert(point,'集約矢印の操作可能な当たり判定');
       await page.mouse.click(point.x,point.y);
       assert((await page.locator('#panel').innerText()).includes('元リンク 2本'));
+      assert.deepEqual(await page.evaluate(()=>ui.fixedConnection?.ids),[ids.members[0]]);
       await snap('95-projection-panel');
       await page.locator('#panel .linklist li > span').last().click();
       assert.equal(await page.evaluate(()=>ui.selected.id),ids.members[1]);
@@ -3119,6 +3120,229 @@ async function main() {
     assert(await page.locator('#menuDepts').evaluate(el=>el.open));
     report.menu117={groups:true,layerGrid:true,deptSummary:true,keyboardAndFocus:true,openState:true,unchanged:true,narrowBounds:true,tutorialRoute:true,selectionUndo:true,longNames:true,narrowTutorialCancel:true,reload:true};
     pass('#117 メニュー構成・開閉・件数・キーボード・正本分離・狭幅文字大');
+
+    // #160 実画面上の遷移線クリック・スクロール・パン・切替と出力分離。
+    {
+      await page.setViewportSize({width:1100,height:720});
+      if(await page.locator('#newProjectDlg[open]').count())await click('#projectCancel');
+      await page.evaluate(()=>{setUiSize('medium',false);closeMenus();});
+      const ids=await page.evaluate(()=>{
+        const s=defaultState(),a=mkNode(2,'架空現行部'),b=mkNode(2,'架空改正後部'),
+          c=mkNode(3,'架空現行課'),d=mkNode(3,'架空改正後課'),t=mkNode(4,'架空現行係'),u=mkNode(4,'架空改正後係');
+        a.children=[c];b.children=[d];c.children=[t];d.children=[u];
+        t.children=Array.from({length:48},(_,i)=>mkTask('架空現行业務'+i));
+        u.children=Array.from({length:48},(_,i)=>mkTask('架空改正後業務'+i));
+        s.current=[a];s.revised=[b];
+        s.links=Array.from({length:16},(_,i)=>({id:newObjectId(),relation:'individual',fromId:t.children[i].id,toId:u.children[47-i].id,color:''}));
+        s.meta.settings.alignLevel=4;s.meta.settings.arrowStyle='curve';
+        schema7Validate(s);setState(s);setMode('edit');setPanelOpen(false);renderAll();setZoom(1.1);
+        return s.links.map(l=>l.id);
+      });
+      const fingerprint=()=>page.evaluate(()=>JSON.stringify([state,undoStack,redoStack,lastSnap,localStorage.getItem(STORE_KEY),buildSvg('export').svg]));
+      // 交差箇所だけでなく各パス全体を探索する。スクロール後は次の描画を待ち、
+      // 実際の画面上で対象リンクに当たる座標だけを採用する（直接イベント発火は禁止）。
+      const probePoint=async id=>page.evaluate(async id=>{
+          const w=$('#canvasWrap'),paths=[...document.querySelectorAll('#diagram .linkhit')].filter(e=>e.dataset.id===id);
+          const seen=new Map();
+          for(const p of paths){
+            const length=p.getTotalLength();
+            for(const fraction of [.48,.25,.75,...Array.from({length:39},(_,i)=>(i+1)/40)]){
+              const r=w.getBoundingClientRect(),pos=p.getPointAtLength(length*fraction),q=pos.matrixTransform(p.getScreenCTM());
+              w.scrollLeft+=q.x-(r.left+w.clientLeft+w.clientWidth/2);
+              w.scrollTop+=q.y-(r.top+w.clientTop+w.clientHeight/2);
+              await new Promise(requestAnimationFrame);
+              const f=pos.matrixTransform(p.getScreenCTM()),target=document.elementFromPoint(f.x,f.y),hit=target?.closest('[data-kind="link"]');
+              const key=hit?.dataset.id===id?'対象':hit?'別の線':target?.id||target?.tagName||'画面外';
+              seen.set(key,(seen.get(key)||0)+1);
+              if(hit?.dataset.id===id&&f.x>r.left+w.clientLeft+10&&f.x<r.left+w.clientLeft+w.clientWidth-10&&f.y>r.top+w.clientTop+10&&f.y<r.top+w.clientTop+w.clientHeight-10)return {point:{x:f.x,y:f.y}};
+            }
+          }
+          return {point:null,style:state.meta.settings.arrowStyle,paths:paths.length,visibleLinks:diagramInteraction?.links.length,targets:[...seen],scroll:[w.scrollLeft,w.scrollTop,w.scrollWidth,w.scrollHeight],viewport:[w.clientWidth,w.clientHeight],dialogs:[...document.querySelectorAll('dialog[open]')].map(e=>e.id)};
+        },id);
+      const point=async id=>{
+        const result=await probePoint(id);
+        assert(result.point,'#160 実クリック位置取得: '+JSON.stringify(result));
+        return result.point;
+      };
+      const fixed=async id=>{
+        const actual=await page.evaluate(id=>({
+          ids:ui.fixedConnection?.ids||[],selected:ui.selected?.id||null,
+          shown:(()=>{const arrows=[...document.querySelectorAll('#diagram [data-rel-kind="arrow"]')].filter(e=>JSON.parse(e.dataset.relLinks).includes(id));return arrows.length>0&&arrows.every(e=>!e.classList.contains('rel-dim'));})(),
+          others:[...document.querySelectorAll('#diagram [data-rel-kind="arrow"]')].some(e=>!JSON.parse(e.dataset.relLinks).includes(id)&&e.classList.contains('rel-dim'))
+        }),id);
+        assert.deepEqual(actual.ids,[id]);assert(actual.shown&&actual.others);
+        return actual.selected;
+      };
+      const before=await fingerprint();
+      let p=await point(ids[0]);assert(p,'#160 実クリック位置1');await page.mouse.click(p.x,p.y);
+      assert.equal(await fixed(ids[0]),ids[0]);
+      const scroll=()=>page.evaluate(()=>({x:$('#canvasWrap').scrollLeft,y:$('#canvasWrap').scrollTop,maxX:$('#canvasWrap').scrollWidth-$('#canvasWrap').clientWidth,maxY:$('#canvasWrap').scrollHeight-$('#canvasWrap').clientHeight}));
+      const initial=await scroll();assert(initial.maxY>200&&initial.maxX>0,'#160 縦横スクロール可能な図');
+      await page.mouse.wheel(initial.x<initial.maxX/2?160:-160,initial.y<initial.maxY/2?280:-280);
+      await page.waitForFunction(initial=>$('#canvasWrap').scrollTop!==initial.y&&$('#canvasWrap').scrollLeft!==initial.x,initial);
+      await fixed(ids[0]);
+      const panStart=await scroll(),box=await page.locator('#canvasWrap').boundingBox();
+      const center={x:box.x+box.width/2,y:box.y+box.height/2};
+      await page.mouse.move(center.x,center.y);await page.mouse.down({button:'middle'});
+      await page.mouse.move(center.x+(panStart.x<panStart.maxX/2?-80:80),center.y+(panStart.y<panStart.maxY/2?-100:100),{steps:5});
+      await page.mouse.up({button:'middle'});assert.notEqual((await scroll()).y,panStart.y);
+      await fixed(ids[0]);await page.mouse.move(2,2);await fixed(ids[0]);
+      // #160 P2-01: 通常の左ボタン余白パンは中ボタンとは別の経路。
+      // DOMから実座標を選び、実マウス操作のみでパンと意図的なクリックを区別する。
+      const blankPoint=()=>page.evaluate(()=>{
+        const w=$('#canvasWrap'),r=w.getBoundingClientRect(),left=r.left+w.clientLeft,top=r.top+w.clientTop;
+        for(let y=top+80;y<top+w.clientHeight-80;y+=13){
+          for(let x=left+90;x<left+w.clientWidth-90;x+=13){
+            const hit=document.elementFromPoint(x,y);
+            if(w.contains(hit)&&canvasBackground(hit))return {x,y};
+          }
+        }
+        return null;
+      });
+      let blank=await blankPoint();assert(blank,'#160 左パンの実余白座標');
+      const leftStart=await scroll();
+      await page.mouse.move(blank.x,blank.y);await page.mouse.down({button:'left'});
+      await page.mouse.move(blank.x+(leftStart.x<leftStart.maxX/2?-60:60),blank.y+(leftStart.y<leftStart.maxY/2?-70:70),{steps:6});
+      await page.mouse.up({button:'left'});
+      assert.notEqual((await scroll()).y,leftStart.y,'#160 左パンによる縦移動');
+      assert(await page.evaluate(()=>!panDrag&&suppressPanClick),'#160 左パン終了・クリック抑止');
+      assert.equal(await fixed(ids[0]),ids[0]);
+      await snap('160-left-pan');
+      const oldZoom=await page.evaluate(()=>ui.zoom);
+      blank=await blankPoint();assert(blank,'#160 ズーム用余白');
+      await page.mouse.move(blank.x,blank.y);
+      await page.keyboard.down('Control');
+      try{await page.mouse.wheel(0,-100);await page.waitForFunction(z=>ui.zoom>z,oldZoom);}
+      finally{await page.keyboard.up('Control');}
+      await fixed(ids[0]);
+      blank=await blankPoint();assert(blank,'#160 編集空白解除の実座標');
+      await page.mouse.click(blank.x,blank.y);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 編集空白クリック解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
+      await page.keyboard.press('Control+f');
+      assert(await page.evaluate(()=>!!ui.search&&!ui.fixedConnection),'#160 検索開始で固定解除');
+      await page.keyboard.press('Escape');
+      assert(await page.evaluate(()=>!ui.search&&!ui.fixedConnection));
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
+      assert.equal(await fingerprint(),before);
+      p=await point(ids[1]);assert(p,'#160 実クリック位置2');await page.mouse.move(p.x,p.y);await fixed(ids[0]);
+      await page.mouse.click(p.x,p.y);assert.equal(await fixed(ids[1]),ids[1]);await snap('160-fixed-edit');
+      await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+      await page.mouse.move(2,2);assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      assert.equal(await fingerprint(),before);
+      await click('#segPreview');
+      p=await point(ids[0]);assert(p,'#160 プレビュー実クリック');await page.mouse.click(p.x,p.y);
+      assert.equal(await fixed(ids[0]),null);await page.mouse.move(2,2);await fixed(ids[0]);await snap('160-fixed-preview');
+      blank=await blankPoint();assert(blank,'#160 プレビュー空白解除の実座標');
+      await page.mouse.click(blank.x,blank.y);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 プレビュー空白クリック解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      p=await point(ids[0]);await page.mouse.click(p.x,p.y);await fixed(ids[0]);
+      await click('#segEdit');assert(await page.evaluate(()=>!ui.fixedConnection));
+      assert.equal(await fingerprint(),before);
+      // 交差が極端に密な直線では16pxの既存当たり幅により、奥の線が覆われ得る。
+      // #160は既存クリック判定を変更しない。元の密集図も残し、最初の線の到達性を診断として記録する。
+      // 各線種で実際に選べる前面の線の固定と、独立に選べる2本での切替を別々に必須検証する。
+      const dense160=await snapshot();
+      report.highlight160Geometry=[];
+      for(const style of ['elbow','straight']){
+        await page.evaluate(({data,style})=>{setState(structuredClone(data));state.meta.settings.arrowStyle=style;renderAll();},{data:dense160,style});
+        const denseBefore=await fingerprint();
+        const first=await probePoint(ids[0]);
+        const denseInfo={style,firstReachable:!!first.point,firstDiagnostic:first.point?null:first};
+        report.highlight160Geometry.push(denseInfo);
+        console.log('#160 密集図の到達性',JSON.stringify(denseInfo));
+        if(first.point){
+          await page.mouse.click(first.point.x,first.point.y);
+          assert.equal(await fixed(ids[0]),ids[0]);
+          await page.keyboard.press('Escape');
+          assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        }
+        // 描画順の最後の透明ヒットパスを使う。失敗時の任意の別線への差替えはしない。
+        const front=await page.evaluate(()=>[...document.querySelectorAll('#diagram .linkhit')].at(-1)?.dataset.id);
+        assert(ids.includes(front),'#160 密集図の最前面リンク');
+        p=await point(front);await page.mouse.click(p.x,p.y);
+        assert.equal(await fixed(front),front);await page.mouse.move(2,2);await fixed(front);
+        await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        assert.equal(await fingerprint(),denseBefore);
+        denseInfo.frontVerified=true;
+
+        // 48行・16本・逆順交差・離れた端点は維持。端点間隔と既存設定の中央幅だけ広げる。
+        await page.evaluate(({data,style})=>{
+          const s=structuredClone(data),a=s.current[0].children[0].children[0].children,b=s.revised[0].children[0].children[0].children;
+          s.links.forEach((l,i)=>{l.fromId=a[i*2].id;l.toId=b[47-i*2].id;});
+          s.meta.settings.arrowStyle=style;s.meta.settings.centerGap=420;
+          schema7Validate(s);setState(s);renderAll();
+        },{data:dense160,style});
+        const spacedBefore=await fingerprint();
+        assert.equal(await page.evaluate(()=>diagramInteraction.links.length),16);
+        p=await point(ids[0]);await page.mouse.click(p.x,p.y);
+        assert.equal(await fixed(ids[0]),ids[0]);await page.mouse.move(2,2);await fixed(ids[0]);
+        p=await point(ids[1]);await page.mouse.move(p.x,p.y);await fixed(ids[0]);
+        await page.mouse.click(p.x,p.y);assert.equal(await fixed(ids[1]),ids[1]);
+        await snap('160-fixed-'+style);
+        await page.keyboard.press('Escape');assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+        await page.mouse.move(2,2);assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+        assert.equal(await fingerprint(),spacedBefore);
+        denseInfo.spacedSwitchVerified=true;
+      }
+      // 共通幹を持つ実図を独立した架空fixtureで確認（2本の分岐と無関係な1本）。
+      const shared=await page.evaluate(data=>{
+        const s=structuredClone(data),a=s.current[0].children[0].children[0].children,b=s.revised[0].children[0].children[0].children;
+        s.links=s.links.slice(0,3);
+        s.links[0].fromId=a[8].id;s.links[0].toId=b[12].id;
+        s.links[1].fromId=a[8].id;s.links[1].toId=b[24].id;
+        s.links[2].fromId=a[28].id;s.links[2].toId=b[30].id;
+        s.meta.settings.arrowStyle='curve';s.meta.settings.centerGap=420;
+        schema7Validate(s);setState(s);renderAll();
+        return {ids:s.links.slice(0,2).map(l=>l.id).sort(),other:s.links[2].id,ends:[a[8].id,b[12].id,b[24].id],otherEnds:[a[28].id,b[30].id]};
+      },dense160);
+      const sharedBefore=await fingerprint();
+      const trunkPoint=()=>page.evaluate(async ids=>{
+        const w=$('#canvasWrap'),same=el=>el&&JSON.stringify(JSON.parse(el.dataset.relLinks).sort())===JSON.stringify(ids);
+        const paths=[...document.querySelectorAll('#diagram .rel-shared .rel-trunk-hit')].filter(p=>same(p.closest('[data-rel-links]')));
+        for(const path of paths){
+          for(const f of [.5,.25,.75,.15,.85]){
+            const pos=path.getPointAtLength(path.getTotalLength()*f),r=w.getBoundingClientRect(),q=pos.matrixTransform(path.getScreenCTM());
+            w.scrollLeft+=q.x-(r.left+w.clientLeft+w.clientWidth/2);w.scrollTop+=q.y-(r.top+w.clientTop+w.clientHeight/2);
+            await new Promise(requestAnimationFrame);
+            const at=pos.matrixTransform(path.getScreenCTM()),hit=document.elementFromPoint(at.x,at.y);
+            if(w.contains(hit)&&!hit.closest('[data-kind]')&&same(hit.closest('.rel-shared[data-rel-links]'))&&
+              at.x>r.left+w.clientLeft+10&&at.x<r.left+w.clientLeft+w.clientWidth-10&&at.y>r.top+w.clientTop+10&&at.y<r.top+w.clientTop+w.clientHeight-10)return {x:at.x,y:at.y};
+          }
+        }
+        return null;
+      },shared.ids);
+      const verifyShared=()=>page.evaluate(({ids,other,ends,otherEnds})=>{
+        const groups=[...document.querySelectorAll('#diagram [data-rel-kind]')];
+        const arrows=groups.filter(g=>g.dataset.relKind==='arrow'),rows=groups.filter(g=>g.dataset.relKind==='row');
+        const matching=id=>arrows.filter(g=>JSON.parse(g.dataset.relLinks).includes(id));
+        const rowIs=(id,dim)=>rows.some(g=>g.dataset.relId===id)&&rows.filter(g=>g.dataset.relId===id).every(g=>g.classList.contains('rel-dim')===dim);
+        return !ui.selected&&!ui.multi.length&&JSON.stringify([...(ui.fixedConnection?.ids||[])].sort())===JSON.stringify(ids)&&
+          ids.every(id=>matching(id).length&&matching(id).every(g=>!g.classList.contains('rel-dim')))&&
+          matching(other).length>0&&matching(other).every(g=>g.classList.contains('rel-dim'))&&
+          ends.every(id=>rowIs(id,false))&&otherEnds.every(id=>rowIs(id,true));
+      },shared);
+      p=await trunkPoint();assert(p,'#160 共通幹の実クリック座標');
+      await page.mouse.click(p.x,p.y);assert(await verifyShared(),'#160 共通幹・全端点強調・無関係線淡色・選択なし');
+      await page.mouse.move(2,2);assert(await verifyShared(),'#160 共通幹の図外移動');
+      await page.evaluate(()=>renderDiagram());assert(await verifyShared(),'#160 共通幹の同一構成再描画');
+      await snap('160-fixed-shared');
+      await page.keyboard.press('Escape');
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected));
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      assert.equal(await fingerprint(),sharedBefore);
+      // 対象消失時の再描画は実際の描画処理に架空fixture変更を与えて確認する。
+      p=await trunkPoint();assert(p);await page.mouse.click(p.x,p.y);assert(await verifyShared());
+      await page.evaluate(id=>{state.links=state.links.filter(l=>l.id!==id);schema7Validate(state);renderDiagram();},shared.ids[1]);
+      assert(await page.evaluate(()=>!ui.fixedConnection&&!ui.selected),'#160 共通幹構成消失で解除');
+      assert.equal(await page.locator('#diagram .rel-dim').count(),0);
+      report.highlight160Supplement={leftPan:true,zoom:true,editBlank:true,previewBlank:true,search:true,sharedClick:true,sharedEnds:true,sharedNoSelection:true,sharedRedraw:true,sharedRemoval:true};
+      pass('#160 P2-01 左余白パン・ズーム・空白解除・検索・共通幹と構成消失');
+      report.highlight160={scroll:true,pan:true,hover:true,switch:true,escape:true,preview:true,styles:true,stateOutputUnchanged:true};
+      pass('#160 遷移線の固定強調・縦横スクロール・パン・切替・Esc・プレビュー・3線種・保存出力分離');
+    }
 
     // APP_VERSIONを変えた一時HTMLで4箇所の表示元を確認。配布HTMLは変更しない。
     const temp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'otm-version-'));

@@ -121,6 +121,31 @@ function scenarios(){
   assert(!other.classes.has('rel-dim')&&!a.classes.has('add-visible')&&!b.classes.has('add-visible'),'#6 #8 リンク作成を優先');
   ui.linkMode=false;over(target);
   assert(JSON.stringify(state)===snapshot&&JSON.stringify([undoStack,redoStack,lastSnap])===history&&renders===beforeRender&&buildSvg('export').svg===output,'#6 #8 保存・履歴・再描画・出力に影響なし');
+  // #160 明示選択の固定状態はホバー・パンと独立し、表示グループの同一性を検証する。
+  const fixedTarget=node({}, {'[data-rel-links]':arrow});
+  ui.selected={kind:'link',id:'link_1'};
+  assert(pinConnection(arrow),'#160 表示リンクの固定');
+  over(node());leave();
+  assert(other.classes.has('rel-dim')&&!row.classes.has('rel-dim'),'#160 空白・図外への移動で固定維持');
+  panDrag={active:true};updateDiagramInteraction(null);panDrag=null;
+  assert(other.classes.has('rel-dim'),'#160 パン中も固定維持');
+  const beforePinRenders=renders;
+  bindDiagramInteraction(root,layout);
+  assert(other.classes.has('rel-dim')&&ui.fixedConnection&&renders===beforePinRenders,'#160 同じ表示グループの再描画で保持');
+  assert(JSON.stringify(state)===snapshot&&JSON.stringify([undoStack,redoStack,lastSnap])===history&&buildSvg('export').svg===output,'#160 保存・履歴・出力非混入');
+  clearFixedConnection();
+  assert(!other.classes.has('rel-dim')&&!ui.fixedConnection,'#160 明示解除');
+  over(fixedTarget);assert(other.classes.has('rel-dim'),'#160 解除後のホバー');
+  assert(pinConnection(arrow),'#160 再固定');
+  validateFixedConnection(layout.interactionLinks.map(l=>l.id==='link_1'?{...l,members:[...l.members,'changed']}:l));
+  assert(!ui.fixedConnection,'#160 集約の元リンク構成変更で解除');
+  assert(pinConnection(arrow),'#160 再固定2');ui.selected=null;validateFixedConnection(layout.interactionLinks);
+  assert(!ui.fixedConnection,'#160 編集選択変更で解除');
+  assert(pinConnection(arrow),'#160 再固定3');ui.mode='preview';validateFixedConnection(layout.interactionLinks);
+  assert(!ui.fixedConnection,'#160 モード変更で解除');ui.mode='edit';
+  const real=layout.interactionLinks.find(l=>l.id==='link_1');
+  assert(fixedConnectionGroups([real],['link_1','missing'])===null&&fixedConnectionGroups([{...real,placement:true}],['link_1'])===null,'#160 消失・描画専用リンクを拒否');
+  assert(pinConnection(arrow),'#160 再固定4');setState(reloadFixture(fixtures.sticky));assert(!ui.fixedConnection,'#160 データ切替で解除');
   bindDiagramInteraction({querySelectorAll(){return [];}},buildSvg('preview'));
   assert(diagramInteraction.key===null&&diagramInteraction.buttons.length===0,'#6 #8 再描画で索引初期化・プレビュー操作のみ');
   // PR #30レビュー回帰：透明な当たり判定が重なる線でも、表示線に近い関係を強調する。
