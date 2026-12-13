@@ -6,6 +6,6 @@
   "manualSha256": "273e8fed94e0ec70a85ff5fbc63dd4551a7789a97e4a8adecef22f4520bdaebb",
   "flowContract": 2,
   "managementIssue": 167,
-  "manualReason": "基本操作・schema7は維持。遷移線強調固定は既存ホバー確認に追加される補助操作で、USER_GUIDEに記載済み。承認済みv2.0.0 PDF原本の実SHA-256がv2.1.0正式配布PDFと一致。再生成・版表記変更なし。",
+  "manualReason": "基本操作・schema7は維持。遷移線強調固定は既存ホバー確認に追加される補助操作で、USER_GUIDEに記載済み。承認済みv2.0.0 PDF原本の実SHA-256がv2.1.0正式配布PDFと一致。再生成・版表記変更なし。補足ガイドへのRelease本文リンクはドラフトでも到達できる同版ガイドの固定コミット絶対URLとする。",
   "manualApproval": "https://github.com/rma-mylab/org-transition-maker/issues/167"
 }
