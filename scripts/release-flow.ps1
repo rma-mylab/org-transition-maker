@@ -12,17 +12,18 @@ param(
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'release-contract.ps1')
-$repo='rmatsuoka-jpn/org-transition-maker'
+$identity=Get-ReleaseIdentity
+$repo=$identity.repo
 $RepoDir=(Resolve-Path -LiteralPath $RepoDir).Path
 function Run([string]$Exe,[string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)." }
 }
 function Api([string]$Path) {
-    Run 'gh' @('api',$Path) | Out-String | ConvertFrom-Json -AsHashtable
+    Run 'gh' @('api','--hostname','github.com',$Path) | Out-String | ConvertFrom-Json -AsHashtable
 }
 function ApiPages([string]$Path) {
-    $pages=Run 'gh' @('api','--paginate','--slurp',$Path) | Out-String | ConvertFrom-Json -AsHashtable -NoEnumerate
+    $pages=Run 'gh' @('api','--hostname','github.com','--paginate','--slurp',$Path) | Out-String | ConvertFrom-Json -AsHashtable -NoEnumerate
     return ,$pages
 }
 function Releases([string]$Tag) {
@@ -78,17 +79,17 @@ function Download([ValidateSet('Pages','ReleaseAsset','ApprovedArtifact')][strin
     $accept=$null
     switch -CaseSensitive ($Purpose) {
         'Pages' {
-            $base='https://rmatsuoka-jpn.github.io/org-transition-maker/'
+            $base='https://rma-mylab.github.io/org-transition-maker/'
             if(!(($Url -ceq $base -and $leaf -ceq 'pages-index.html') -or
                 ($Url -ceq ($base+'org-transition-maker.html') -and $leaf -ceq 'pages-org-transition-maker.html'))) { throw 'Invalid Pages download.' }
         }
         'ReleaseAsset' {
-            if($Url -cnotmatch '^https://api\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/releases/assets/([1-9][0-9]*)\z' -or
+            if($Url -cnotmatch '^https://api\.github\.com/repos/rma-mylab/org-transition-maker/releases/assets/([1-9][0-9]*)\z' -or
                 $leaf -cnotin @('org-transition-maker.html','manual.pdf')) { throw 'Invalid release asset download.' }
             $id=$Matches[1];$accept='application/octet-stream'
         }
         'ApprovedArtifact' {
-            if($Url -cnotmatch '^https://api\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/actions/artifacts/([1-9][0-9]*)/zip\z' -or
+            if($Url -cnotmatch '^https://api\.github\.com/repos/rma-mylab/org-transition-maker/actions/artifacts/([1-9][0-9]*)/zip\z' -or
                 $leaf -cne 'approved-artifact.zip') { throw 'Invalid approved artifact download.' }
             $id=$Matches[1];$accept='application/vnd.github+json'
         }
@@ -129,7 +130,7 @@ function VerifyPages([string]$Sha,[string]$Directory,[switch]$AllowManual) {
     $git=Join-Path $Directory 'git'
     Expand-Archive -LiteralPath $archive -DestinationPath $git
     $expected=HashFile (Join-Path $git 'org-transition-maker.html')
-    $base='https://rmatsuoka-jpn.github.io/org-transition-maker/'
+    $base='https://rma-mylab.github.io/org-transition-maker/'
     $index=Join-Path $Directory 'pages-index.html'
     $html=Join-Path $Directory 'pages-org-transition-maker.html'
     Download Pages $base $index
@@ -158,7 +159,8 @@ function AssertSamePages($A,$B) {
     }
 }
 function AssertManifest($Manifest,$Candidate,[long]$Id,$Prepare) {
-    if(!$Manifest -or $Manifest.repo -cne $repo -or $Manifest.tag -cne $Candidate.title -or
+    $manifestRepo=if($legacyId){'rmatsuoka-jpn/org-transition-maker'}else{$repo}
+    if(!$Manifest -or $Manifest.repo -cne $manifestRepo -or $Manifest.tag -cne $Candidate.title -or
         $Manifest.releaseId -ne $Id -or $Manifest.commit -cne $Commit -or $Manifest.planBlob -cne $Candidate.planBlob -or
         $Manifest.bodyHash -cne $Candidate.bodyHash -or $Manifest.title -cne $Candidate.title -or
         $Manifest.prepareCommentId -ne $Prepare.id -or $Manifest.runId -le 0 -or $Manifest.runAttempt -le 0 -or
@@ -231,8 +233,10 @@ function AssertPublishedApproval($Approval,$Prepare,$Candidate,$Comments,$Releas
     return $m
 }
 # Resolve the trigger before any write-capable stage.
-if($env:GITHUB_REPOSITORY -cne $repo -or !$env:GH_TOKEN -or !$env:GITHUB_EVENT_PATH) { throw 'Untrusted workflow context.' }
+if($env:GITHUB_REPOSITORY -cne $repo -or $env:GITHUB_REPOSITORY_ID -cne $identity.repositoryId -or $env:GITHUB_REPOSITORY_OWNER_ID -cne $identity.ownerId -or $env:GITHUB_SERVER_URL -cne $identity.serverUrl -or !$env:GH_TOKEN -or !$env:GITHUB_EVENT_PATH) { throw 'Untrusted workflow context.' }
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json -AsHashtable
+Assert-ReleaseRepository $event.repository
+Assert-ReleaseRepository (Api "repos/$repo")
 if($env:GITHUB_EVENT_NAME -ceq 'release') {
     if($Stage -ceq 'Create' -or $event.action -cne 'published' -or $event.repository.full_name -cne $repo -or
         $event.release.id -le 0 -or $event.release.draft -or $env:GITHUB_REF -cne ('refs/tags/'+$event.release.tag_name)) { throw 'Invalid release event.' }
@@ -269,8 +273,16 @@ $plan=Read-ReleasePlan $planText
 $planBlob=(Invoke-ReleaseGit $RepoDir @('rev-parse',($Commit+':docs/release-plan.json')) | Out-String).Trim()
 $tag='v'+$plan.version
 if($env:GITHUB_EVENT_NAME -ceq 'release' -and $event.release.tag_name -cne $tag) { throw 'Plan/tag mismatch.' }
+# Only the verified existing published release may use the historical record pair.
+$legacyId=0L
+if($Mode -ceq 'VerifyPublished' -and (Test-LegacyApprovalScope $plan.managementIssue $tag $Commit $planBlob $ReleaseId)) {
+    $bound=GetRelease $ReleaseId $tag
+    $boundRefs=@(Tags $tag)
+    if($bound.target_commitish -cne $Commit -or $bound.draft -isnot [bool] -or $bound.draft -or $bound.prerelease -isnot [bool] -or $bound.prerelease -or $bound.immutable -isnot [bool] -or !$bound.immutable -or !$bound.published_at -or $boundRefs.Count -ne 1 -or (PeelTag $boundRefs[0].object) -cne $Commit) { throw 'Historical published release identity mismatch.' }
+    $legacyId=$ReleaseId
+}
 $comments=@(GetComments $plan.managementIssue)
-$prepare=Get-ReleaseApproval $comments $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED'
+$prepare=Get-ReleaseApproval $comments $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED' $legacyId
 $work=Join-Path ([IO.Path]::GetTempPath()) ('otm-release-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
@@ -291,14 +303,15 @@ try {
         return
     }
     if($Stage -ceq 'Create') {
+        Assert-ReleaseRepository (Api "repos/$repo")
         AssertMain $Commit
-        $fresh=Get-ReleaseApproval @(GetComments $plan.managementIssue) $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED'
+        $fresh=Get-ReleaseApproval @(GetComments $plan.managementIssue) $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED' $legacyId
         if($fresh.id -ne $prepare.id) { throw 'Preparation approval changed.' }
         if(@(Releases $tag).Count -ne 0 -or @(Tags $tag).Count -ne 0) { throw 'Release/tag appeared; no overwrite.' }
         $payload=Join-Path $work 'create.json'
         @{tag_name=$tag;target_commitish=$Commit;name=$tag;body=$candidate.body;draft=$true;prerelease=$false} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $payload -Encoding utf8NoBOM
         # Only new draft creation; never edit, publish or delete an existing release.
-        $rel=Run 'gh' @('api','--method','POST',"repos/$repo/releases",'--input',$payload) | Out-String | ConvertFrom-Json -AsHashtable
+        $rel=Run 'gh' @('api','--hostname','github.com','--method','POST',"repos/$repo/releases",'--input',$payload) | Out-String | ConvertFrom-Json -AsHashtable
         if($rel.id -le 0 -or !$rel.draft -or $rel.prerelease -or $rel.tag_name -cne $tag -or $rel.target_commitish -cne $Commit -or @($rel.assets).Count -ne 0) { throw 'New draft response mismatch; inspect manually.' }
         $ReleaseId=[long]$rel.id
         $uploaded=@{}
@@ -331,7 +344,7 @@ try {
     $refs=@(Tags $tag)
     if($Mode -ceq 'VerifyPublished') {
         if(!$rel.immutable -or $refs.Count -ne 1 -or (PeelTag $refs[0].object) -cne $Commit) { throw 'Published tag or immutability mismatch.' }
-        $approval=Get-ReleaseApproval $comments $plan.managementIssue $tag $Commit $planBlob 'PUBLISH_APPROVED'
+        $approval=Get-ReleaseApproval $comments $plan.managementIssue $tag $Commit $planBlob 'PUBLISH_APPROVED' $legacyId
         $manifest=AssertPublishedApproval $approval $prepare $candidate $comments $rel $work
         $verify=$manifest.verify
         $pages=VerifyPages (RemoteMain) (Join-Path $work 'pages') -AllowManual
@@ -364,10 +377,10 @@ try {
     if($afterPages.id -ne $pages.runId -or $afterPages.attempt -ne $pages.runAttempt) { throw 'Pages run changed.' }
     if($Mode -cne 'VerifyPublished') { AssertSameRun $verify (GetRun $Commit 'verify.yml') }
     $freshComments=@(GetComments $plan.managementIssue)
-    $freshPrepare=Get-ReleaseApproval $freshComments $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED'
+    $freshPrepare=Get-ReleaseApproval $freshComments $plan.managementIssue $tag $Commit $planBlob 'PREPARE_APPROVED' $legacyId
     if($freshPrepare.id -ne $prepare.id) { throw 'Approval changed.' }
     if($Mode -ceq 'VerifyPublished') {
-        $freshApproval=Get-ReleaseApproval $freshComments $plan.managementIssue $tag $Commit $planBlob 'PUBLISH_APPROVED'
+        $freshApproval=Get-ReleaseApproval $freshComments $plan.managementIssue $tag $Commit $planBlob 'PUBLISH_APPROVED' $legacyId
         if($freshApproval.id -ne $approval.id) { throw 'Publication approval changed.' }
     }
     Copy-Item -LiteralPath (Join-Path $work 'pages/pages-index.html'),(Join-Path $work 'pages/pages-org-transition-maker.html') -Destination $EvidenceDir

@@ -168,7 +168,7 @@ try {
     Write-Output 'PASS real Git two-file candidate and manual byte reuse'
 } finally { if(Test-Path -LiteralPath $fixture){Remove-Item -LiteralPath $fixture -Recurse -Force} }
 
-$rec = @{type='PREPARE_APPROVED';repo='rmatsuoka-jpn/org-transition-maker';issue=999;tag='v2.0.2';commit=$commit;planBlob=$fixtureBlob;approvalText='fixture approval';approvalSource='ai-transcription';recordedBy='rmatsuoka-jpn';approvalTime='2026-01-01T00:00:00Z';scope='prepare';immutableConfirmed=$true}
+$rec = @{type='PREPARE_APPROVED';repo='rma-mylab/org-transition-maker';issue=999;tag='v2.0.2';commit=$commit;planBlob=$fixtureBlob;approvalText='fixture approval';approvalSource='ai-transcription';recordedBy='rma-mylab';approvalTime='2026-01-01T00:00:00Z';scope='prepare';immutableConfirmed=$true}
 function Approval-Comment($Record,[long]$Id,[string]$Date) {
     [pscustomobject]@{id=$Id;body=('OTM-RELEASE-APPROVAL'+[char]10+($Record | ConvertTo-Json -Compress -Depth 20));user=@{id=235097729};created_at=$Date;updated_at=$Date}
 }
@@ -184,6 +184,28 @@ $rev=$rec.Clone();$rev.type='REVOKED';$rev.targetCommentId=1
 $c3=Approval-Comment $rev 3 '2026-01-01T00:03:00Z'
 Must-Reject { Get-ReleaseApproval @($c,$c3) 999 'v2.0.2' $commit $fixtureBlob 'PREPARE_APPROVED' }
 if ((Get-ReleaseApproval @($c,$c2,$c3) 999 'v2.0.2' $commit $fixtureBlob 'PREPARE_APPROVED').id -ne 2) { throw 'Revocation mismatch.' }
+# Fixed historical scope and immutable comment pair, not fixture-generated IDs.
+$old=$rec.Clone();$old.repo='rmatsuoka-jpn/org-transition-maker';$old.recordedBy='rmatsuoka-jpn';$old.issue=155;$old.tag='v2.1.0';$old.commit='27ff6883b11c71789db69725fc090cfe52f59363';$old.planBlob='8819fc53810dbcabe97236d7beabfa3559f11ff8'
+$old.approvalTime='2026-12-09T04:17:00Z'
+$op=Approval-Comment $old 7540166231 '2026-12-09T04:18:00Z'
+$oldPub=$old.Clone();$oldPub.type='PUBLISH_APPROVED';$oldPub.scope='publish';$oldPub.releaseId=474676212;$oldPub.prepareCommentId=7540166231;$oldPub.runId=1;$oldPub.runAttempt=1;$oldPub.artifactId=2;$oldPub.artifactDigest='sha256:'+('a'*64);$oldPub.manifest=@{repo=$old.repo};$oldPub.auditCommentId=3;$oldPub.approvalTime='2026-12-09T04:52:00Z'
+$ou=Approval-Comment $oldPub 7540770550 '2026-12-09T04:52:42Z'
+$argsOld=@(155,'v2.1.0',$old.commit,$old.planBlob,'PREPARE_APPROVED',474676212)
+if((Get-ReleaseApproval @($op,$ou) @argsOld).id -ne 7540166231){throw 'Historical prepare mismatch.'}
+$argsOld[4]='PUBLISH_APPROVED'
+if((Get-ReleaseApproval @($op,$ou) @argsOld).id -ne 7540770550){throw 'Historical publish mismatch.'}
+Must-Reject { Get-ReleaseApproval @($op,$ou) 155 'v2.1.0' $old.commit $old.planBlob 'PREPARE_APPROVED' }
+Must-Reject { Get-ReleaseApproval @($op,$ou) 155 'v2.1.0' $old.commit $old.planBlob 'PREPARE_APPROVED' 474676213 }
+Must-Reject { Get-ReleaseApproval @($op) @argsOld }
+$bad=Approval-Comment $oldPub 7540166231 '2026-12-09T04:52:42Z'
+Must-Reject { Get-ReleaseApproval @($op,$bad) @argsOld }
+$new=$oldPub.Clone();$new.repo='rma-mylab/org-transition-maker';$new.recordedBy='rma-mylab'
+$replacement=Approval-Comment $new 9 '2026-12-09T04:53:00Z'
+Must-Reject { Get-ReleaseApproval @($op,$replacement) @argsOld }
+$cancel=$new.Clone();$cancel.type='REVOKED';$cancel.targetCommentId=7540770550
+$cancelComment=Approval-Comment $cancel 10 '2026-12-10T00:00:00Z'
+Must-Reject { Get-ReleaseApproval @($op,$ou,$cancelComment) @argsOld }
+Must-Reject { Get-ReleaseApproval @($op,$ou,$cancelComment,$replacement) @argsOld }
 Write-Output 'PASS approval provenance and missing edited ambiguous revoked rejection'
 
 & (Join-Path $PSScriptRoot 'release-flow.test.ps1')

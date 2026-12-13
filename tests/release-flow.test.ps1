@@ -8,11 +8,11 @@ function Reject([scriptblock]$Action) {
     if(!$ok) { throw 'Expected CLI rejection.' }
 }
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('otm-flow-test-'+[guid]::NewGuid().ToString('N'))
-$envNames=@('GITHUB_REPOSITORY','GITHUB_EVENT_NAME','GITHUB_EVENT_PATH','GITHUB_REF','GITHUB_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_OUTPUT','GH_TOKEN')
+$envNames=@('GITHUB_REPOSITORY_ID','GITHUB_REPOSITORY_OWNER_ID','GITHUB_SERVER_URL','GITHUB_REPOSITORY','GITHUB_EVENT_NAME','GITHUB_EVENT_PATH','GITHUB_REF','GITHUB_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_OUTPUT','GH_TOKEN')
 $oldEnv=@{}
 foreach($k in $envNames){$oldEnv[$k]=[Environment]::GetEnvironmentVariable($k)}
 $global:otmFixture_realGit=(Get-Command git -CommandType Application | Select-Object -First 1).Source
-$global:otmFixture_stubRepo='rmatsuoka-jpn/org-transition-maker'
+$global:otmFixture_stubRepo='rma-mylab/org-transition-maker'
 try {
     $global:otmFixture_localRepo=Join-Path $fixture 'repo'
     New-Item -ItemType Directory -Path (Join-Path $global:otmFixture_localRepo 'docs/manual') -Force | Out-Null
@@ -34,7 +34,7 @@ try {
         $date=$Time.ToString('o')
         return @{id=$Id;user=@{id=235097729};created_at=$date;updated_at=$date;body=($Marker+[char]10+($Record | ConvertTo-Json -Depth 40 -Compress))}
     }
-    $rec=@{type='PREPARE_APPROVED';repo=$global:otmFixture_stubRepo;issue=999;tag='v2.0.2';commit=$global:otmFixture_sha;planBlob=$blob;approvalText='fixture';approvalSource='ai-transcription';recordedBy='rmatsuoka-jpn';approvalTime=$now.AddMinutes(-40).ToString('o');scope='prepare';immutableConfirmed=$true}
+    $rec=@{type='PREPARE_APPROVED';repo=$global:otmFixture_stubRepo;issue=999;tag='v2.0.2';commit=$global:otmFixture_sha;planBlob=$blob;approvalText='fixture';approvalSource='ai-transcription';recordedBy='rma-mylab';approvalTime=$now.AddMinutes(-40).ToString('o');scope='prepare';immutableConfirmed=$true}
     $prepare=NewComment $rec 1 ($now.AddMinutes(-30))
     $global:otmFixture_state=@{comments=@($prepare);release=$null;writes=0;bytes=@{};tag=$false;failedRun=$false;badDownload=$false;artifact=$null;zip=$null;remoteMain=$global:otmFixture_sha;pagesRun='101';downloadStatus='200';downloadExit=0;downloadException=$false;badZip=$false;badPages=$false;changeBody=$false;downloadCalls=0;redirects=0}
     $global:otmFixture_runs=@{
@@ -54,7 +54,8 @@ try {
     }
     function gh {
         $global:LASTEXITCODE=0
-        if($args[0] -cne 'api') { throw 'Unexpected gh command.' }
+        if($args[0] -cne 'api' -or $args[1] -cne '--hostname' -or $args[2] -cne 'github.com') { throw 'Unexpected gh command or host.' }
+        $args=@($args[0])+@($args | Select-Object -Skip 3)
         if($args -contains '--method'){
             if($env:GH_TOKEN -cne 'fixture-draft-write'){throw 'Read token cannot mutate.'}
             if($args[2] -cne 'POST' -or $args[3] -cne "repos/$global:otmFixture_stubRepo/releases" -or $global:otmFixture_state.release) { throw 'Forbidden fixture mutation.' }
@@ -65,6 +66,9 @@ try {
             return (ConvertTo-Json -InputObject $global:otmFixture_state.release -Depth 40 -Compress)
         }
         $path=[string]$args[-1]
+        if($path -ceq "repos/$global:otmFixture_stubRepo"){
+            return (ConvertTo-Json -Compress -InputObject @{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}})
+        }
         $prefix="repos/$global:otmFixture_stubRepo/"
         if(!$path.StartsWith($prefix)) { throw 'Unexpected fixture API.' }
         $path=$path.Substring($prefix.Length)
@@ -96,7 +100,7 @@ try {
         $url=[string]$args[-1]
         if($args -contains '--request'){
             if($env:GH_TOKEN -cne 'fixture-draft-write'){throw 'Read token cannot upload.'}
-            if($args[[Array]::IndexOf($args,'--request')+1] -cne 'POST' -or $url -cnotmatch '^https://uploads\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/releases/42/assets\?name=(org-transition-maker\.html|manual\.pdf)$' -or !$global:otmFixture_state.release.draft){throw 'Forbidden fixture upload.'}
+            if($args[[Array]::IndexOf($args,'--request')+1] -cne 'POST' -or $url -cnotmatch '^https://uploads\.github\.com/repos/rma-mylab/org-transition-maker/releases/42/assets\?name=(org-transition-maker\.html|manual\.pdf)$' -or !$global:otmFixture_state.release.draft){throw 'Forbidden fixture upload.'}
             $name=$Matches[1]
             if($global:otmFixture_state.bytes.ContainsKey($name)){throw 'Duplicate fixture upload.'}
             $file=$args[[Array]::IndexOf($args,'--data-binary')+1].Substring(1)
@@ -118,9 +122,9 @@ try {
             if($headers.Count -ne 2 -or $headers -cnotcontains "Accept: $expectedAccept" -or $headers -cnotcontains "Authorization: Bearer $env:GH_TOKEN"){throw 'Incorrect download authentication or Accept.'}
         }elseif($headers.Count -ne 0){throw 'Unexpected public download authentication.'}
         $out=$args[[Array]::IndexOf($args,'--output')+1]
-        if($url -cmatch '^https://rmatsuoka-jpn\.github\.io/org-transition-maker/(org-transition-maker\.html)?$'){
+        if($url -cmatch '^https://rma-mylab\.github\.io/org-transition-maker/(org-transition-maker\.html)?$'){
             if($global:otmFixture_state.badPages){[IO.File]::WriteAllText($out,'bad pages')}else{[IO.File]::Copy((Join-Path $global:otmFixture_localRepo 'org-transition-maker.html'),$out)}
-        }elseif($url -cmatch '^https://api\.github\.com/repos/rmatsuoka-jpn/org-transition-maker/releases/assets/([0-9]+)$'){
+        }elseif($url -cmatch '^https://api\.github\.com/repos/rma-mylab/org-transition-maker/releases/assets/([0-9]+)$'){
             $id=[long]$Matches[1]
             $a=@($global:otmFixture_state.release.assets | Where-Object {$_.id -eq $id})
             if($a.Count -ne 1){throw 'Missing fixture asset.'}
@@ -150,6 +154,9 @@ try {
         # curl follows an intermediate redirect internally and emits only final status.
         return '200'
     }
+    $env:GITHUB_REPOSITORY_ID='1480648367'
+    $env:GITHUB_REPOSITORY_OWNER_ID='235097729'
+    $env:GITHUB_SERVER_URL='https://github.com'
     $env:GITHUB_REPOSITORY=$global:otmFixture_stubRepo
     $env:GITHUB_EVENT_NAME='workflow_dispatch'
     $env:GITHUB_EVENT_PATH=Join-Path $fixture 'event.json'
@@ -158,7 +165,7 @@ try {
     $env:GITHUB_RUN_ID='500'
     $env:GITHUB_RUN_ATTEMPT='1'
     $env:GH_TOKEN='synthetic-token-no-network'
-    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value '{}'
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value (@{repository=@{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}}} | ConvertTo-Json -Depth 10)
     # ダウンロードの実関数だけを抽出。不正宛先はcurlに到達する前に拒否する。
     $tokens=$null;$parseErrors=$null
     $flowAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../scripts/release-flow.ps1'),[ref]$tokens,[ref]$parseErrors)
@@ -193,6 +200,18 @@ try {
     }
     Reject { & $entry -Mode Prepare -Version '2.0.2' }
     Reject { & $entry -AssetContract TwoFiles -Mode Prepare -Stage Entry -ExpectedZipSha256 ('a'*64) }
+    foreach($k in @('GITHUB_REPOSITORY_ID','GITHUB_REPOSITORY_OWNER_ID','GITHUB_SERVER_URL','GITHUB_REPOSITORY')){
+        $savedValue=[Environment]::GetEnvironmentVariable($k)
+        [Environment]::SetEnvironmentVariable($k,'invalid')
+        Reject { Execute Entry Prepare }
+        Reject { Execute Create Prepare }
+        [Environment]::SetEnvironmentVariable($k,$savedValue)
+    }
+    $savedEvent=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value '{}'
+    Reject { Execute Entry Prepare }
+    Reject { Execute Create Prepare }
+    Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value $savedEvent
     $env:GITHUB_REF='refs/heads/other'
     Reject { Execute Entry Prepare }
     Reject { Execute Create Prepare }
@@ -306,7 +325,7 @@ try {
     Reject { Execute Verify VerifyPublished 42 }
     $global:otmFixture_state.artifact.digest=$digest
     $env:GITHUB_EVENT_NAME='release';$env:GITHUB_REF='refs/tags/v2.0.2'
-    $event=@{action='published';repository=@{full_name=$global:otmFixture_stubRepo};release=@{id=42;tag_name='v2.0.2';draft=$false;prerelease=$false}}
+    $event=@{action='published';repository=@{full_name=$global:otmFixture_stubRepo;id=1480648367;owner=@{id=235097729}};release=@{id=42;tag_name='v2.0.2';draft=$false;prerelease=$false}}
     Set-Content -LiteralPath $env:GITHUB_EVENT_PATH -Value ($event | ConvertTo-Json -Depth 10)
     if('state=APPLICABLE' -cnotin @(Execute Entry VerifyPublished) -or 'state=VERIFIED_PUBLISHED' -cnotin @(Execute Verify VerifyPublished)){throw 'Automatic published verification failed.'}
     Reject { Execute Create Prepare }
