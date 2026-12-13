@@ -34,6 +34,7 @@ pwsh -NoProfile -File scripts/release.ps1 -Mode PrepareManual -FromVersion 1.0.1
 
 - 準備PRでHTMLのVersion/APP_VERSION/SCHEMA_VERSION・CHANGELOGの `## vx.y.z` 節・README・USER_GUIDE・マニュアルを整合。正式配布準備PRに限って `docs/release-plan.json` を置く。次回版は別決定であり、今回の開発PRで作らない。
 - リリース計画の必須項目：version（アプリ版）、schema（整数）、manualPath（docs/manual/内の承認PDF原本）、manualVersion（実版）、manualSha256（64桁小文字）、flowContract（整数2）、managementIssue（配布管理Issue番号）、manualReason（改版/流用理由）、manualApproval（承認参照）。未知・重複キー、欠落、不正値、パス逸脱は拒否。計画識別子は承認SHA内のGit blob SHA。自己参照SHAは入れない。
+- CHANGELOGから抽出されるRelease本文の文書リンクには、ドラフトの仮タグに依存しない既存コミットの絶対URLを使う。対象版の内容と一致することを確認し、公開前にリンク到達性を確認する。README等のリポジトリ内相対リンクはそのままでよい（#167）。
 - 準備PRの独立最終確認・管理者マージ承認後、最終mainの完全SHA・同SHAの最新成功main push verify.yml/Pages run/attemptを確認。準備から公開後照合までは通常main、候補、タグ、設定を変更しない。
 
 ## 2. Prepare（通常の実行操作①）
