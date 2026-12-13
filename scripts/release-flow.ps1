@@ -299,6 +299,7 @@ if($env:GITHUB_EVENT_NAME -ceq 'release' -and $event.release.tag_name -cne $tag)
 # Only the verified existing published release may use the historical record pair.
 $legacyId=0L
 if($Mode -ceq 'VerifyPublished' -and (Test-LegacyApprovalScope $plan.managementIssue $tag $Commit $planBlob $ReleaseId)) {
+    if($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch') { throw 'Historical approval requires current-main manual verification.' }
     $bound=GetRelease $ReleaseId $tag
     $boundRefs=@(Tags $tag)
     if($bound.target_commitish -cne $Commit -or $bound.draft -isnot [bool] -or $bound.draft -or $bound.prerelease -isnot [bool] -or $bound.prerelease -or $bound.immutable -isnot [bool] -or !$bound.immutable -or !$bound.published_at -or $boundRefs.Count -ne 1 -or (PeelTag $boundRefs[0].object) -cne $Commit) { throw 'Historical published release identity mismatch.' }
