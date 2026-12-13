@@ -2,7 +2,7 @@
 
 [トップページへ戻る](../README.md)
 
-**対象：v2.1.0（スキーマ7）。** 初めて利用する方は[操作マニュアル（PDF・図入り、v2.0.0原本をv2.0.1・v2.1.0でも共用）](manual/manual-v200.pdf)、v1.0.1の利用者は[同版の操作マニュアル（PDF）](manual/manual-v101.pdf)を参照してください。基本操作を維持しているため既存マニュアルを流用します。白紙作成時のプリセット選択・描画改善の復帰通知などの新しい操作は本ガイドを参照してください。正式配布状況はReleasesで確認してください。
+**対象：v2.1.1（スキーマ7）。** 初めて利用する方は[操作マニュアル（PDF・図入り、v2.0.0原本をv2.0.1・v2.1.0・v2.1.1でも共用）](manual/manual-v200.pdf)、v1.0.1の利用者は[同版の操作マニュアル（PDF）](manual/manual-v101.pdf)を参照してください。基本操作を維持しているため既存マニュアルを流用します。白紙作成時のプリセット選択・描画改善の復帰通知・遷移線の強調固定などの補足操作は本ガイドを参照してください。正式配布状況はReleasesで確認してください。
 
 組織改正や統廃合に伴い、「現行」から「改正後」へ組織・業務がどう移るかを、1枚の遷移図にまとめるブラウザアプリです。
 PowerPointで図形や矢印を手作業で並べる手間をなくし、引き継ぎ漏れのない図を短時間で作ることを目的としています。
@@ -25,7 +25,7 @@ PowerPointで図形や矢印を手作業で並べる手間をなくし、引き�
 
 ### 実務利用（HTMLダウンロード）
 
-1. [最新版の本体HTML（必須）](https://github.com/rma-mylab/org-transition-maker/releases/latest/download/org-transition-maker.html) を保存します。操作マニュアル（必要な方）は[最新版Release](https://github.com/rma-mylab/org-transition-maker/releases/latest)のAssetsから対応PDFを取得してください。v2.1.0ではv2.0.0のPDFを共用します。v2.1.0の正式配布は本体HTML・manual.pdfの2添付です（v2.0.1以前の配布物は変更しません）。Source code（zip/tar.gz）は利用者向けではありません。
+1. [最新版の本体HTML（必須）](https://github.com/rma-mylab/org-transition-maker/releases/latest/download/org-transition-maker.html) を保存します。操作マニュアル（必要な方）は[最新版Release](https://github.com/rma-mylab/org-transition-maker/releases/latest)のAssetsから対応PDFを取得してください。v2.1.1ではv2.0.0のPDFを共用します。v2.1.1の正式配布は本体HTML・manual.pdfの2添付です（旧版の配布物は必要に応じて管理者にお問い合わせください）。Source code（zip/tar.gz）は利用者向けではありません。
 2. ダブルクリックしてブラウザ（Microsoft Edge／Google Chrome 推奨）で開きます。
 3. 初回はタイトルに「（サンプル）」が付いた見本と案内が表示されます。［サンプルで試す（チュートリアル）］、［新規作成（サンプルあり）］、［新規作成（白紙）］から選びます。案内を閉じて見本のまま続けることもできます。保存データを復元した場合は案内を出しません。
 
