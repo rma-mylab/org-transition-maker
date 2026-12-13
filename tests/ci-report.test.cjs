@@ -113,6 +113,27 @@ test('実CLI: 成功outcomeでも代表証跡欠落を拒否し、Summary書込�
     put('browser-result.json',JSON.stringify(goodBrowser));
     for(const bad of [{...legacy.fixtureProof(c),versions:[]},{...legacy.fixtureProof(c),attempt:'2'},{}]){fs.unlinkSync(summaryPath);put('legacy-fixture-result.json',JSON.stringify(bad));assert.equal(cli('report').status,1);assert.equal(cli('prepare').status,1);assert.equal(cli('summary').status,1);}
     put('legacy-fixture-result.json',JSON.stringify(legacy.fixtureProof(c)));fs.unlinkSync(summaryPath);assert.equal(cli('report').status,0);
+    // #162: 成功outcomeでも実ファイル欠落・破損・不一致を拒否する。
+    for(const [file,variants] of [
+      ['legacy-fixture-result.json',[null,'','{']],
+      ['browser-result.json',[null,'','{']],
+      ['94-c-v1.0.0-old.json',[null,'','{"schemaVersion":7}','{"schemaVersion":6,"changed":true}']],
+      ['94-c-v1.0.1-warning-new.json',[null,'{"schemaVersion":6}']],
+      ['95-converted-hidden-work.png',[null,'not png']],
+      ['95-converted-hidden-work.csv',[null,'not csv']]
+    ]){
+      const target=path.join(artifacts,file),original=fs.readFileSync(target);
+      for(const variant of variants){
+        fs.unlinkSync(summaryPath);
+        if(variant===null)fs.unlinkSync(target);else put(file,variant);
+        assert.equal(cli('report').status,1,file);
+        assert.equal(JSON.parse(fs.readFileSync(summaryPath,'utf8')).verification,'not-passed',file);
+        assert.equal(cli('prepare').status,1,file);assert.equal(cli('summary').status,1,file);
+        assert(!fs.existsSync(light),file);
+        put(file,original);
+      }
+      fs.unlinkSync(summaryPath);assert.equal(cli('report').status,0,file);
+    }
     const goodSummary=fs.readFileSync(summaryPath);put('verification-summary.json',JSON.stringify({...JSON.parse(goodSummary),schemaVersion:1}));assert.equal(cli('prepare').status,1);assert.equal(cli('summary').status,1);put('verification-summary.json',goodSummary);
     const name='94-c-v1.0.0-old.json',good=fs.readFileSync(path.join(artifacts,name));put(name,'{"schemaVersion":6,"changed":true}');assert.equal(cli('prepare').status,1);assert(!fs.existsSync(light));put(name,good);
     for(const event of ['pull_request','push','workflow_dispatch']){
